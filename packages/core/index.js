@@ -16,6 +16,12 @@ export const providerNames = {
   openai: 'OpenAI', gemini: 'Gemini', local: '本地', ark: '火山方舟', doubao: '豆包语音', compatible: '兼容服务',
 }
 export const builtinProvider = kind => kind === 'video' ? 'gemini' : modelOptions[kind] ? 'openai' : 'local'
+export function supportsVision(profileId, model, profile) {
+  if (profileId === 'openai') return modelOptions.text.includes(model)
+  return !!profile && profile.id === profileId && profile.enabled !== false &&
+    ['ark', 'compatible'].includes(profile.provider) && Array.isArray(profile.models?.text) &&
+    profile.models.text.includes(model) && Array.isArray(profile.visionModels) && profile.visionModels.includes(model)
+}
 export const costs = { text: 2, image: 10, video: 80, speech: 2, 'local-speech': 0, export: 0 }
 export const kinds = {
   text: '剧本',

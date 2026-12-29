@@ -147,7 +147,11 @@ export async function generateProfile(options) {
   const provider = profile.provider
   const request = provider === 'doubao' ? null : client(profile, apiKey, signal, publicTransport)
   if (kind === 'text' && request) {
-    const response = await request('chat/completions', { model, messages: [{ role: 'user', content: prompt }] })
+    const content = options.references.length ? [
+      { type: 'text', text: prompt },
+      ...options.references.map(png => ({ type: 'image_url', image_url: { url: dataUrl(png) } })),
+    ] : prompt
+    const response = await request('chat/completions', { model, messages: [{ role: 'user', content }] })
     const choice = (await readJSON(response, 4))?.choices?.[0]
     const text = choice?.message?.content
     if (typeof text !== 'string' || !text.trim() || ['length', 'content_filter'].includes(choice.finish_reason)) {

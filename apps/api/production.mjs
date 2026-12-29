@@ -28,7 +28,7 @@ function taskPage({ get, all }, projectId, userId, query) {
   check(!type || typeof type === 'string' && Object.hasOwn(costs, type), 400, '无效任务类型')
   check(!status || status === 'active' || statuses.includes(status), 400, '无效的任务状态')
   check(!mine || ['1', '0', 'true', 'false'].includes(mine), 400, '无效成员筛选')
-  const clauses = ['projectId=?']
+  const clauses = ['projectId=?', 'agentSession IS NULL']
   const values = [projectId]
   if (status === 'active') clauses.push("status IN ('queued','running')")
   const filters = { episodeId, batchId, type, status: status !== 'active' && status,

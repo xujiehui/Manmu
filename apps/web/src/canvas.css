@@ -127,6 +127,28 @@
 .cn-caption small { color: var(--muted); }
 .cn-import { top: 16px; right: 16px; padding: 2px; }
 .cn-import .btn { height: 32px; }
+.cn-import .cn-agent-toggle {
+  background: #253c36;
+  color: var(--mint);
+  border-color: #366459;
+  gap: 6px;
+}
+.cn-import .cn-agent-toggle[aria-pressed=true], .cn-import .cn-agent-toggle:hover {
+  background: var(--mint);
+  color: #101b17;
+}
+.cn-highlight .cn-item {
+  outline: 3px solid var(--mint);
+  outline-offset: 4px;
+}
+@container (max-width: 490px) {
+  .cn-caption small, .cn-caption svg { display: none; }
+  .cn-caption { padding: 0 7px; font-size: 12px; }
+  .cn-import .btn { padding: 0 6px; font-size: 12px; }
+}
+@container (max-width: 340px) {
+  .cn-caption { display: none; }
+}
 .cn-tools { bottom: 24px; left: 50%; transform: translateX(-50%); }
 .cn-zoom { bottom: 24px; right: 16px; }
 .cn-tools .ico.active { background: #255044; color: var(--mint); }

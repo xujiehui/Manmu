@@ -57,7 +57,7 @@ function validData(data) {
   }
 }
 
-function checkCanvas(store, projectId, art, canvas) {
+export function checkCanvas(store, projectId, art, canvas) {
   if (canvas === undefined) return
   try {
     validateCanvas(canvas)

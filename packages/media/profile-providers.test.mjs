@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createCanvas } from '@napi-rs/canvas'
+import { models, supportsVision } from '@manmu/core'
 import { generate, checkProfile } from './providers.mjs'
 
 const apiKey = 'fake-personal-key'
@@ -25,6 +26,70 @@ async function fixture(t) {
   await writeFile(file, png)
   return { outputDir, apiKey, resolveFile: () => file }
 }
+
+test('Agent images use Responses and Chat image parts without exposing local paths', async t => {
+  const env = await fixture(t)
+  const official = t.mock.method(globalThis, 'fetch', url => url.endsWith('/responses')
+    ? Response.json({ output: [{ content: [{ type: 'output_text', text: '剧本' }] }] }) : success())
+  const compatibleTransport = t.mock.fn(success)
+  const agentImages = ['/art/1.jpg', '/api/files/aa-bb.png']
+  const resolveFile = t.mock.fn(env.resolveFile)
+  const options = { ...env, resolveFile, payload: { prompt }, kind: 'text', agentImages, publicTransport: compatibleTransport }
+  assert.equal(supportsVision('openai', models.text), true)
+  assert.equal(supportsVision('openai', models.image), false)
+  assert.deepEqual(await generate(options), { text: '剧本' })
+  const body = JSON.parse(official.mock.calls[0].arguments[1].body)
+  assert.equal(body.store, false)
+  const [message] = body.input
+  assert.equal(message.role, 'user')
+  assert.deepEqual(message.content[0], { type: 'input_text', text: prompt })
+  assert.equal(message.content.length, 3)
+  for (const part of message.content.slice(1)) {
+    assert.equal(part.type, 'input_image')
+    assert.match(part.image_url, /^data:image\/png;base64,iVBOR/)
+  }
+  for (const provider of [ark, compatible]) {
+    const profile = { ...provider, id: 'service', visionModels: provider.models.text }
+    assert.equal(supportsVision(profile.id, profile.models.text[0], profile), true)
+    assert.equal(supportsVision('different', profile.models.text[0], profile), false)
+    assert.deepEqual(await generate({ ...options, profile }), { text: '剧本' })
+  }
+  for (const call of [official.mock.calls[1], compatibleTransport.mock.calls[0]]) {
+    const [url, request] = call.arguments
+    assert.match(url, /\/chat\/completions$/)
+    assert.doesNotMatch(request.body, /\/api\/files\/|\/art\//)
+    assert.deepEqual(JSON.parse(request.body).messages, [{
+      role: 'user',
+      content: [
+        { type: 'text', text: prompt },
+        ...message.content.slice(1).map(part => ({ type: 'image_url', image_url: { url: part.image_url } })),
+      ],
+    }])
+  }
+  assert.deepEqual(resolveFile.mock.calls.map(call => call.arguments[0]), [...agentImages, ...agentImages, ...agentImages])
+})
+
+test('Only trusted, supported Agent image selections are resolved and sent', async t => {
+  const env = await fixture(t)
+  const resolveFile = t.mock.fn(env.resolveFile)
+  const publicTransport = t.mock.fn(success)
+  const official = t.mock.method(globalThis, 'fetch', () => { throw Error('unexpected') })
+  const agentImages = ['/art/1.jpg']
+  const options = { ...env, resolveFile, publicTransport, agentImages, kind: 'text', payload: { prompt } }
+  for (const invalid of [['https://example.org/ref.jpg'], ['/api/files/abc.mp4'], Array(6).fill('/art/1.jpg'), 'ref']) {
+    await assert.rejects(generate({ ...options, agentImages: invalid }), /图片理解/)
+  }
+  await assert.rejects(generate({ ...options, kind: 'image' }), /图片理解/)
+  await assert.rejects(generate({ ...options, profile: ark }), /未开启图片理解/)
+  await assert.rejects(generate({ ...options, profile: { ...compatible, visionModels: ['other'] } }), /未开启图片理解/)
+  assert.equal(resolveFile.mock.calls.length, 0)
+  assert.equal(official.mock.calls.length + publicTransport.mock.calls.length, 0)
+  await assert.rejects(generate({ ...options, resolveFile() { throw Error('素材不属于此项目') } }), /素材不属于此项目/)
+  assert.equal(official.mock.calls.length, 0)
+  await generate({ ...env, profile: compatible, kind: 'text', payload: { prompt, agentImages }, publicTransport, resolveFile })
+  assert.equal(resolveFile.mock.calls.length, 0)
+  assert.equal(JSON.parse(publicTransport.mock.calls[0].arguments[1].body).messages[0].content, prompt)
+})
 
 test('read-only profile checks use only the selected directory; speech stays unverified', async t => {
   const get = () => Response.json({ data: [{ id: 'org/llm' }, { id: 'org/llm' }, { id: apiKey }] })

@@ -11,6 +11,7 @@ import { check, jobMetadata } from './store.mjs'
 import { readProject, assetResolver, editRoles } from './projects.mjs'
 import { production, publicFields, view, validId } from './production.mjs'
 import { checkMovie } from './reviews.mjs'
+import { agentRoutes, claimGeneration, finishAgent } from './agent.mjs'
 
 function checkCanvasNode(project, { canvasNodeId, type }) {
   if (!canvasNodeId) return
@@ -56,7 +57,7 @@ export function jobs(api, store, { art, render, generate }) {
     return view(row, row.userId)
   }
   const ownJob = req => {
-    const job = get('SELECT * FROM jobs WHERE id=? AND userId=?', req.params.id, req.user.id)
+    const job = get('SELECT * FROM jobs WHERE id=? AND userId=? AND agentSession IS NULL', req.params.id, req.user.id)
     check(job, 404, '未找到任务')
     return job
   }
@@ -130,10 +131,16 @@ export function jobs(api, store, { art, render, generate }) {
         result = await generate({
           ...options, payload: { ...payload, voice, model: job.model || payload.model },
           apiKey, profile, kind: job.type, upstreamId: job.upstreamId,
+          agentImages: job.agentSession ? payload.agentImages : undefined,
           onUpstreamId: id => run('UPDATE jobs SET upstreamId=? WHERE id=?', id, job.id),
         })
       }
       signal.throwIfAborted()
+      if (job.agentSession) {
+        check(typeof result.text === 'string' && !result.text.includes(apiKey), 400, '对话结果无效')
+        atomic(() => finishAgent(store, job, result.text, art))
+        return
+      }
       let file
       if (result.path) {
         check(dirname(result.path) === outputDir && /^\.(mp4|mp3|png|srt|zip|wav|jpg)$/.test(extname(result.path)),
@@ -186,6 +193,7 @@ export function jobs(api, store, { art, render, generate }) {
   for (const job of all("SELECT * FROM jobs WHERE status='running'")) fail(job, '服务中断，请检查结果后手动重试')
   tick()
   production(api, store, { requeue, tick })
+  agentRoutes(api, store, { reserve, tick, art })
 
   api.get('/projects/:id/episodes/:episodeId/preflight', async (req, res) => {
     const project = readProject(store, req.user.id, req.params.id)
@@ -215,9 +223,9 @@ export function jobs(api, store, { art, render, generate }) {
     let rows
     if (req.query.projectId) {
       const project = readProject(store, req.user.id, req.query.projectId)
-      rows = all('SELECT ' + publicFields + ' FROM jobs WHERE projectId=? ORDER BY createdAt DESC LIMIT 250', project.id)
+      rows = all('SELECT ' + publicFields + ' FROM jobs WHERE projectId=? AND agentSession IS NULL ORDER BY createdAt DESC LIMIT 250', project.id)
     } else {
-      rows = all('SELECT ' + publicFields + ` FROM jobs WHERE userId=? AND projectId IN
+      rows = all('SELECT ' + publicFields + ` FROM jobs WHERE userId=? AND agentSession IS NULL AND projectId IN
         (SELECT projectId FROM members WHERE userId=?) ORDER BY createdAt DESC LIMIT 250`, req.user.id, req.user.id)
     }
     res.json(rows.map(row => view(row, req.user.id)))
@@ -247,6 +255,7 @@ export function jobs(api, store, { art, render, generate }) {
     check(Buffer.byteLength(payload) <= 262144, 413, '任务内容过长，请分段提交')
     const existing = get('SELECT * FROM jobs WHERE id=?', id)
     if (existing) {
+      check(!existing.agentSession, 409, '任务编号重复')
       check(existing.userId === userId && existing.projectId === projectId && existing.source === source &&
         existing.canvasNodeId === canvasNodeId &&
         (req.body.canvasSignature == null || existing.canvasSignature === req.body.canvasSignature) &&
@@ -287,6 +296,8 @@ export function jobs(api, store, { art, render, generate }) {
         typeof shotId === 'string' ? shotId.slice(0, 100) : null,
         typeof label === 'string' ? label.slice(0, 200) : type, job.cost, Date.now(), canvasNodeId ? null : episodeId,
         model, batchId, provider, profileId, profileVersion, canvasNodeId, signature)
+      if (req.body.agentActionId != null)
+        claimGeneration(store, userId, projectId, req.body.agentActionId, canvasNodeId, signature)
       reserve([job], project)
     })
     res.json(current(id))

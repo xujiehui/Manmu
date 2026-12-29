@@ -92,17 +92,17 @@ export function useCanvasJobs(t, node, key, edit) {
   }
   for (const result of node?.results || []) history.set(result.id, result)
   if (starting) jobs[starting] = { status: 'queued' }
-  async function run(route) {
-    if (t.readOnly || !node || starting || active(jobs[node.id])) return
-    const { input, signature, error } = canvasInput(t.currentProject().canvas, node.id)
+  async function run(route, target = node, agentActionId) {
+    if (t.readOnly || !target || starting || active(jobs[target.id])) return
+    const { input, signature, error } = canvasInput(t.currentProject().canvas, target.id)
     if (error) return t.notify(error)
     try {
-      setStarting(node.id)
+      setStarting(target.id)
       const job = await t.submit({
-        type: canvasJobTypes[node.kind], input, route, canvasNodeId: node.id,
-        canvasSignature: signature, label: '画布 · ' + node.title,
+        type: canvasJobTypes[target.kind], input, route, canvasNodeId: target.id,
+        canvasSignature: signature, label: '画布 · ' + target.title, agentActionId,
       })
-      const next = { ...readPending(), [job.id]: node.current ?? null }
+      const next = { ...readPending(), [job.id]: target.current ?? null }
       localStorage.setItem(key, JSON.stringify(next))
       setPending(next)
       setRecent(rows => [job, ...rows])

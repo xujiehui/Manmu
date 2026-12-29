@@ -78,6 +78,16 @@ export function openStore(env) {
     );
     CREATE INDEX IF NOT EXISTS projectJobs ON jobs(projectId,createdAt);
     CREATE INDEX IF NOT EXISTS workerQueue ON jobs(status,createdAt);
+    CREATE TABLE IF NOT EXISTS agentSessions (
+      id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id), projectId TEXT REFERENCES projects(id),
+      title TEXT NOT NULL, updatedAt INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS personalSessions ON agentSessions(userId,projectId,updatedAt);
+    CREATE TABLE IF NOT EXISTS agentTurns (
+      id TEXT PRIMARY KEY REFERENCES jobs(id), sessionId TEXT NOT NULL REFERENCES agentSessions(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL, request TEXT NOT NULL, state TEXT, answer TEXT, draft TEXT
+    );
+    CREATE INDEX IF NOT EXISTS conversation ON agentTurns(sessionId);
     CREATE TABLE IF NOT EXISTS retryReceipts (
       userId TEXT REFERENCES users(id), requestId TEXT, projectId TEXT REFERENCES projects(id),
       batchId TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(userId,requestId)
@@ -123,6 +133,7 @@ export function openStore(env) {
   // Only old databases need backfilling. Unknown episodes remain unassigned on future boots.
   atomic(() => {
     const columns = new Set(all('PRAGMA table_info(jobs)').map(c => c.name))
+    if (!columns.has('agentSession')) run('ALTER TABLE jobs ADD COLUMN agentSession TEXT')
     for (const key of ['episodeId', 'model', 'batchId', 'profileId', 'provider', 'upstreamId', 'canvasNodeId', 'canvasSignature']) {
       if (!columns.has(key)) run('ALTER TABLE jobs ADD COLUMN ' + key + ' TEXT')
     }

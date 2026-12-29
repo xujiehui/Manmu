@@ -41,6 +41,7 @@ function Editor({ profile, close, busy, submit, save, initialCatalog }) {
   const [baseUrl, setBase] = useState(profile.baseUrl || '')
   const [name, setName] = useState(profile.name || providerNames[provider])
   const [edits, setEdits] = useState(profile.edits ?? false)
+  const [vision, setVision] = useState(profile.visionModels || [])
   const [fields, update] = useState(() => profile.id ? {
     ...Object.fromEntries(Object.entries(profile.models).map(([kind, ids]) => [kind, ids.join(', ')])),
     voices: profile.voices.join(', '),
@@ -58,6 +59,7 @@ function Editor({ profile, close, busy, submit, save, initialCatalog }) {
     show(null)
     update(presets[next])
     setEdits(false)
+    setVision([])
   }
   const load = () => submit(async () => {
     show(await test(key
@@ -68,6 +70,7 @@ function Editor({ profile, close, busy, submit, save, initialCatalog }) {
     e.preventDefault()
     save({
       name: name.trim(), provider, models, version: profile.version, edits,
+      visionModels: (models.text || []).filter(id => vision.includes(id)),
       voices: models.speech?.length ? split(fields.voices || '') : [],
       baseUrl: custom ? baseUrl.trim() : undefined,
       key: key.trim() || undefined,
@@ -141,6 +144,13 @@ function Editor({ profile, close, busy, submit, save, initialCatalog }) {
                     ))}
                   </select>
                 )}
+                {kind === 'text' && models.text.map(id => (
+                  <label className="mg-edits" key={id}>
+                    <input type="checkbox" checked={vision.includes(id)}
+                      onChange={e => setVision(e.target.checked ? [...vision, id] : vision.filter(v => v !== id))} />
+                    <span style={{ overflowWrap: 'anywhere' }}>图片理解 · {id}</span>
+                  </label>
+                ))}
               </div>
             ))}
           </>

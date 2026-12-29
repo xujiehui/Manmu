@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, ReactFlow, SelectionMode } from '@xyflow/react'
 import { Boxes, Copy, Hand, Maximize, Minus, MousePointer2, Plus, Redo2, Trash2,
-  Undo2, Unplug, Upload, Workflow } from 'lucide-react'
+  Undo2, Unplug, Upload, Workflow, Bot } from 'lucide-react'
 import { canvasJobTypes, connectionError, currentResult, emptyCanvas, staleNodes, validateCanvas } from '@manmu/core/canvas'
 import { Icon } from './common'
 import { uid } from './data'
 import { defaultRoute } from './Routes'
 import { CanvasEmpty, CanvasPicker, nodeTypes, types } from './CanvasItems'
 import CanvasInspector from './CanvasInspector'
+import CanvasAgent from './CanvasAgent'
 import { useCanvasJobs, withResult } from './canvasJobs'
 import '@xyflow/react/dist/style.css'
 import './canvas.css'
@@ -32,6 +33,8 @@ export default function Canvas({ t }) {
   const [pan, setPan] = useState(isMobile)
   const [selection, select] = useState([])
   const [focus, inspect] = useState(null)
+  const [agent, setAgent] = useState(null)
+  const [highlight, setHighlight] = useState([])
   const [menu, showMenu] = useState(null)
   const [picker, pick] = useState(null)
   const [drag, setDrag] = useState({})
@@ -41,6 +44,7 @@ export default function Canvas({ t }) {
   const node = graph.nodes[focus]
   const stale = useMemo(() => staleNodes(graph), [graph])
   const editable = !t.readOnly
+  const chatting = editable && agent === true
   const [routes, setRoutes] = useState(() => readStorage(key + ':routes') || {})
   const route = node && node.kind !== 'text'
     ? routes[node.id] || defaultRoute(t, canvasJobTypes[node.kind]) : null
@@ -60,6 +64,32 @@ export default function Canvas({ t }) {
       Object.keys(patch).length === 1 && ('prompt' in patch || 'title' in patch))
   }
   const { jobs, history, run } = useCanvasJobs(t, node, key + ':pending', edit)
+  function locate(ids) {
+    const targets = ids.filter(id => graphOf(t).nodes[id])
+    if (!targets.length || !flow) return
+    select(targets)
+    inspect(targets[0])
+    setHighlight(targets)
+    requestAnimationFrame(() => {
+      if (!stage.current) return
+      const panel = stage.current.parentElement.querySelector('.canvas-agent:not([hidden])')
+      if (isMobile() && panel) {
+        const bounds = flow.getNodesBounds(targets.map(id => ({ id })))
+        const width = stage.current.clientWidth
+        const height = stage.current.clientHeight - panel.offsetHeight - 58
+        const scale = Math.max(0.1, Math.min(1, (width - 24) / bounds.width, (height - 12) / bounds.height))
+        flow.setViewport({
+          x: width / 2 - (bounds.x + bounds.width / 2) * scale,
+          y: 58 + height / 2 - (bounds.y + bounds.height / 2) * scale, zoom: scale,
+        }, { duration: 200 })
+      } else flow.fitView({ ...fit, nodes: targets.map(id => ({ id })), duration: 240 })
+    })
+  }
+  useEffect(() => {
+    if (!highlight.length) return
+    const timer = setTimeout(() => setHighlight([]), 2000)
+    return () => clearTimeout(timer)
+  }, [highlight])
   function applyResult(id, result) {
     const target = graphOf(t).nodes[id]
     if (target) edit(id, withResult(target, result))
@@ -184,6 +214,7 @@ export default function Canvas({ t }) {
     if (!flow || !t.canvasFocus) return
     const target = graph.nodes[t.canvasFocus.id]
     if (target) {
+      setAgent(false)
       openNode(target.id)
     }
     t.locateNode(null)
@@ -191,10 +222,10 @@ export default function Canvas({ t }) {
   // The desktop inspector narrows the stage; on touch screens it covers the bottom.
   // Pan only enough to reveal the selected node without changing a useful zoom.
   useEffect(() => {
-    if (!flow || !node) return
+    if (!flow || !node || chatting) return
     const reveal = () => {
       const box = stage.current.getBoundingClientRect()
-      const panel = stage.current.nextElementSibling?.getBoundingClientRect()
+      const panel = stage.current.parentElement.querySelector('.canvas-inspector')?.getBoundingClientRect()
       const bottom = isMobile() && panel ? panel.top - box.top : box.height - 75
       const width = nodeWidth
       const height = nodeHeight(node.kind)
@@ -215,7 +246,7 @@ export default function Canvas({ t }) {
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', reveal)
     }
-  }, [flow, node?.id, node?.x, node?.y])
+  }, [flow, node?.id, node?.x, node?.y, chatting])
   useEffect(() => {
     function keydown(e) {
       if (t.modal || picker || document.querySelector('dialog[open]') ||
@@ -246,6 +277,7 @@ export default function Canvas({ t }) {
     // Keep measured dimensions across controlled updates so React Flow retains its port bounds.
     measured: { width: nodeWidth, height: nodeHeight(n.kind) },
     selected: selection.includes(n.id),
+    className: highlight.includes(n.id) ? 'cn-highlight' : '',
     data: { node: n, job: jobs[n.id], stale: stale.has(n.id), preview: previews[n.id], menu: context },
   }))
   const picked = menu?.id && selection.includes(menu.id) ? selection : [menu?.id]
@@ -288,6 +320,8 @@ export default function Canvas({ t }) {
           <input hidden type="file" ref={fileInput} accept="image/*,video/*"
             onChange={e => { upload(e.target.files[0]); e.target.value = '' }} />
           <button className="btn" onClick={() => pick({})}><Boxes size={16} />导入素材</button>
+          <button className="btn cn-agent-toggle" aria-label="AI Agent" aria-pressed={chatting}
+            onClick={() => setAgent(!chatting)}><Bot size={17} />AI Agent</button>
         </div>}
         {!nodes.length && <CanvasEmpty add={add} pick={() => pick({})} readOnly={!editable} />}
         <div className="cn-tools">
@@ -319,7 +353,17 @@ export default function Canvas({ t }) {
             <button key={kind} onClick={() => add(kind, menu.point)}><Glyph />添加{name}</button>)}
         </div>}
       </div>
-      {node && <CanvasInspector key={node.id} t={t} canvas={graph} node={node} stale={stale.has(node.id)}
+      {editable && agent !== null && <CanvasAgent key={t.record.id} t={t} canvas={graph}
+        selection={selection.filter(id => graph.nodes[id])} visible={chatting} jobs={jobs}
+        onClose={() => { setAgent(false); openNode(null) }}
+        onProperties={() => { inspect(selection[0]); setAgent(false) }}
+        onLocate={locate}
+        onGenerate={(id, turnId) => {
+          const target = graphOf(t).nodes[id]
+          if (!target) return t.notify('原节点已移除')
+          return run(routes[id] || defaultRoute(t, canvasJobTypes[target.kind]), target, turnId)
+        }} />}
+      {node && !chatting && <CanvasInspector key={node.id} t={t} canvas={graph} node={node} stale={stale.has(node.id)}
         route={route} job={jobs[node.id]} history={history}
         onRoute={value => {
           const next = { ...routes, [node.id]: value }

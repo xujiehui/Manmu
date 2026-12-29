@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ffmpeg } from './media-process.mjs'
 
-import { modelOptions as models, cloudVoices as voices } from '@manmu/core'
+import { modelOptions as models, cloudVoices as voices, supportsVision } from '@manmu/core'
 import { speakLocally } from './system-speech.mjs'
 import { ModelError, contact, editForm, readJSON } from './provider-http.mjs'
 import { generateProfile } from './profile-providers.mjs'
@@ -92,10 +92,17 @@ export async function generate({
   upstreamId,
   onUpstreamId,
   publicTransport,
+  agentImages = [],
 }) {
   signal?.throwIfAborted()
   const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : ''
   if (!prompt) throw new Error('请填写生成内容')
+  // The job worker supplies approved image references separately from client-controlled payload fields.
+  if (!Array.isArray(agentImages) || agentImages.length > 5 || (agentImages.length && kind !== 'text') ||
+      !agentImages.every(url => typeof url === 'string' &&
+        /^\/(?:art\/[a-z\d_-]+|api\/files\/[a-f\d-]+)\.(?:png|jpg|webp|gif)$/i.test(url))) {
+    throw new Error('图片理解只允许文本任务附带最多 5 张项目图片')
+  }
   if (prompt.length > (kind === 'text' ? 100000 : kind.endsWith('speech') ? 4096 : 16000)) {
     throw new Error('内容过长，请分段生成')
   }
@@ -126,6 +133,12 @@ export async function generate({
     return { path: file }
   }
   const references = []
+  if (agentImages.length) {
+    if (!supportsVision(external ? profile.id : 'openai', model, profile)) {
+      throw new Error('所选模型未开启图片理解')
+    }
+    for (const url of agentImages) references.push(await referenceImage(url, resolveFile, deadline))
+  }
   if (kind === 'image' || (kind === 'video' && !upstreamId)) {
     const urls = [
       ...new Set(
@@ -154,7 +167,14 @@ export async function generate({
     return result
   }
   if (kind === 'text') {
-    const result = await send('responses', { model, input: prompt, store: false })
+    const input = references.length ? [{
+      role: 'user',
+      content: [
+        { type: 'input_text', text: prompt },
+        ...references.map(png => ({ type: 'input_image', image_url: 'data:image/png;base64,' + png.toString('base64') })),
+      ],
+    }] : prompt
+    const result = await send('responses', { model, input, store: false })
     const text = result.output
       ?.flatMap((item) => item.content || [])
       .filter((part) => part.type === 'output_text')

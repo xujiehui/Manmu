@@ -358,7 +358,7 @@ export function useStudio() {
       throw Error('已取消生成')
     return route
   }
-  async function submit({ type, input, label, shotId, batchId, route, canvasNodeId, canvasSignature }, approved) {
+  async function submit({ type, input, label, shotId, batchId, route, canvasNodeId, canvasSignature, agentActionId }, approved) {
     const { source, model, profileId, profileVersion } = approved || authorize(type, 1, route, [input])
     await flush()
     const job = await api('/jobs', 'POST', {
@@ -370,6 +370,7 @@ export function useStudio() {
       profileVersion,
       canvasNodeId,
       canvasSignature,
+      agentActionId,
       input: { episodeId: canvasNodeId ? undefined : episode.id, ...input, model },
       batchId,
       shotId,
@@ -385,6 +386,26 @@ export function useStudio() {
   async function generate(request, approved) {
     const job = await submit(request, approved)
     return new Promise((resolve, reject) => waiters.set(job.id, { resolve, reject }))
+  }
+  async function applyAgent(id) {
+    await flush()
+    const previous = db.record
+    if (previous.id !== record.id) throw Error('项目已切换')
+    const response = await api('/agent/actions/' + id + '/confirm', 'POST', {})
+    const saved = response.project
+    if (saved && db.record === previous && saved.revision === previous.revision + 1) {
+      hist.past = [...hist.past.slice(-39), previous.data]
+      hist.future = []
+      hist.agent = { id, before: previous.data, after: saved.data }
+      db.burst = 0
+      db.base = db.record = saved
+      setRecord(saved)
+    } else if (db.record.id === previous.id) {
+      // Concurrent local edits must follow ordinary three-way reconciliation.
+      await flush()
+      await refresh()
+    }
+    return response
   }
   const remoteLock = (id) => locks.find((l) => l.shotId === id && l.userId !== user.id)
   const pendingComments = conflict
@@ -462,6 +483,10 @@ export function useStudio() {
     create,
     generate,
     submit,
+    applyAgent,
+    currentRevision: () => db.record.id === record.id ? db.record.revision : null,
+    canUndoAgent: id => hist.agent?.id === id && hist.agent.after === record.data &&
+      hist.past.at(-1) === hist.agent.before,
     authorize,
     upload,
     conflict,
