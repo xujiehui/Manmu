@@ -2,7 +2,8 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util'
 import { check } from './store.mjs'
 import { cloudVoices, modelOptions } from '@manmu/core'
-import { systemVoices, checkModels, ModelError } from '@manmu/media/providers'
+import { systemVoices } from '@manmu/media/providers'
+import { modelData, modelSettings } from './models.mjs'
 
 const derive = promisify(scrypt)
 const ttl = 30 * 24 * 3600
@@ -118,27 +119,10 @@ export async function accounts(api, store) {
       platform: process.platform,
       localSpeech: await systemVoices(),
       cloudVoices, modelOptions,
+      ...modelData(store, req.user),
     })
   })
-  api.post('/models/test', limit, async (req,res) => {
-    const { source, provider, models = {} } = req.body || {}
-    check(['personal','platform'].includes(source),400,'无效计费来源')
-    check(['openai','gemini'].includes(provider),400,'无效模型供应商')
-    check(models && typeof models === 'object' && !Array.isArray(models) &&
-      Object.entries(models).every(([kind, id]) => Object.hasOwn(modelOptions,kind) && modelOptions[kind].includes(id)),
-      400,'请选择支持的模型')
-    const personal = source === 'personal'
-    const stored = personal ? req.user[provider] : env[provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY']
-    if (!stored) return res.json({ok:false,code:'unconfigured',message:personal ? '请先保存个人密钥' : '平台尚未配置该服务'})
-    const key = personal ? store.decrypt(stored,req.user.id+provider) : stored
-    try {
-      const info = await checkModels(provider,key,models)
-      res.json({ok:true,...info})
-    } catch (err) {
-      if (!(err instanceof ModelError)) throw err
-      res.json({ok:false,code:err.code,message:err.message})
-    }
-  })
+  modelSettings(api, store, limit)
 
   function updateKey(req, res, provider, key) {
     const column = provider ?? 'openai'
@@ -162,7 +146,7 @@ export async function accounts(api, store) {
   })
   api.get('/admin', (req, res) => {
     const users = all('SELECT * FROM users WHERE password IS NOT NULL ORDER BY rowid DESC').map(summary)
-    const jobs = all(`SELECT id,userId,projectId,type,source,shotId,episodeId,model,batchId,label,cost,status,progress,error,createdAt
+    const jobs = all(`SELECT id,userId,projectId,type,source,provider,shotId,episodeId,model,batchId,label,cost,status,progress,error,createdAt
       FROM jobs ORDER BY createdAt DESC LIMIT 100`)
     res.json({ users, jobs })
   })

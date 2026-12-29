@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, uid, costs, sample, models, reconcile, modelAccess } from './data'
+import { api, uid, costs, sample, reconcile } from './data'
+import { defaultRoute, routeInfo, loadModels } from './Routes'
 
 export function useStudio() {
   const [user, setUser] = useState(null),
@@ -83,7 +84,7 @@ export function useStudio() {
     try {
       const me = await api('/me')
       setUser(me)
-      api('/capabilities')
+      loadModels(me)
         .then(setCapabilities)
         .catch(() =>
           setCapabilities({ localSpeech: { available: false, voices: [], reason: '未能获取本地语音能力' } }),
@@ -325,14 +326,17 @@ export function useStudio() {
     )
     return () => clearInterval(id)
   }, [record?.id, jobs.filter((j) => ['queued', 'running'].includes(j.status)).length])
-  function authorize(type, count = 1) {
-    if (type === 'local-speech' || type === 'export') return 'local'
-    const { source: src, available, provider } = modelAccess(user, type)
-    const google = type === 'video'
+  function authorize(type, count = 1, selected, inputs = []) {
+    if (type === 'local-speech' || type === 'export') return { source: 'local', profileId: 'local' }
+    const route = selected || defaultRoute({ capabilities }, type)
+    const { source: src } = route
+    const { available, provider, profile } = routeInfo({ user, capabilities }, type, route)
     if (!available) {
       open('models')
       throw Error('请先配置 ' + provider + ' 服务或选择可用的计费方式')
     }
+    if (type === 'image' && profile?.edits === false && inputs.some(i => i.reference || i.references?.length))
+      throw Error('所选服务不支持参考图，请改选模型或移除参考图')
     const cost = src === 'platform' ? count * costs[type] : 0
     if (cost > user.credits) {
       open('account')
@@ -342,7 +346,7 @@ export function useStudio() {
     if (
       !window.confirm(
         '向 ' +
-          (google ? 'Google' : 'OpenAI') +
+          provider + (profile?.baseUrl ? ' (' + new URL(profile.baseUrl).host + ')' : '') + ' · ' + route.model +
           ' 提交本次输入和所选参考素材，共 ' +
           count +
           ' 个任务。' +
@@ -351,16 +355,18 @@ export function useStudio() {
       )
     )
       throw Error('已取消生成')
-    return src
+    return route
   }
-  async function submit({ type, input, label, shotId, batchId }, source = authorize(type)) {
+  async function submit({ type, input, label, shotId, batchId, route }, approved) {
+    const { source, model, profileId, profileVersion } = approved || authorize(type, 1, route, [input])
     await flush()
-    const model = { ...models, ...JSON.parse(localStorage.getItem('manmu-models') || '{}') }[type]
     const job = await api('/jobs', 'POST', {
       id: uid(),
       projectId: record.id,
       type,
       source,
+      profileId,
+      profileVersion,
       input: { episodeId: episode.id, ...input, model },
       batchId,
       shotId,
@@ -373,8 +379,8 @@ export function useStudio() {
         .catch(() => {})
     return job
   }
-  async function generate(request, source) {
-    const job = await submit(request, source)
+  async function generate(request, approved) {
+    const job = await submit(request, approved)
     return new Promise((resolve, reject) => waiters.set(job.id, { resolve, reject }))
   }
   const remoteLock = (id) => locks.find((l) => l.shotId === id && l.userId !== user.id)
@@ -446,6 +452,7 @@ export function useStudio() {
     upload,
     conflict,
     capabilities,
+    refreshModels: async () => setCapabilities(await loadModels(user)),
     currentProject: () => db.record.data,
     pendingComments,
     recoverComments,

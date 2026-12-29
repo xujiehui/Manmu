@@ -4,56 +4,13 @@ import { ffmpeg } from './media-process.mjs'
 
 import { modelOptions as models, cloudVoices as voices } from '@manmu/core'
 import { speakLocally } from './system-speech.mjs'
+import { ModelError, contact, editForm, readJSON } from './provider-http.mjs'
+import { generateProfile } from './profile-providers.mjs'
+export { ModelError } from './provider-http.mjs'
+export { checkProfile } from './profile-providers.mjs'
 export { systemVoices } from './system-speech.mjs'
 const openai = 'https://api.openai.com/v1/'
 const google = 'https://generativelanguage.googleapis.com/v1beta/interactions'
-
-// Never relay upstream error bodies, which may echo secrets or submitted content.
-export class ModelError extends Error {
-  constructor(code, message) {
-    super(message)
-    this.code = code
-  }
-}
-
-function providerError(status, timedOut = false) {
-  const errors = {
-    400: ['invalid_request', '密钥或请求参数不受支持'],
-    401: ['authentication', '密钥无效'],
-    403: ['permission', '模型访问受限或密钥无效'],
-    404: ['unavailable', '模型不可用'],
-    408: ['timeout', '连接超时'],
-    429: ['rate_limit', '额度不足或请求过于频繁'],
-  }
-  const [code, reason] = timedOut
-    ? errors[408]
-    : errors[status] ||
-      (status ? ['provider', '供应商服务异常'] : ['network', '无法连接模型服务，请检查网络'])
-  return new ModelError(code, status ? '模型服务返回 ' + status + '：' + reason : reason)
-}
-
-async function contact(url, options) {
-  let response
-  try {
-    response = await fetch(url, { ...options, redirect: 'error' })
-  } catch (error) {
-    if (options.signal?.reason?.name === 'AbortError') throw options.signal.reason
-    throw providerError(0, error.name === 'TimeoutError' || options.signal?.aborted)
-  }
-  if (!response.ok) {
-    await response.body?.cancel()
-    throw providerError(response.status)
-  }
-  return response
-}
-
-async function readJSON(response) {
-  try {
-    return await response.json()
-  } catch {
-    throw new ModelError('invalid_response', '模型服务返回无效数据')
-  }
-}
 
 // Read only metadata: a visible ID does not imply entitlement to generate.
 export async function checkModels(provider, apiKey, selection = {}) {
@@ -131,6 +88,10 @@ export async function generate({
   outputDir,
   signal,
   onProgress = () => {},
+  profile,
+  upstreamId,
+  onUpstreamId,
+  publicTransport,
 }) {
   signal?.throwIfAborted()
   const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : ''
@@ -148,16 +109,49 @@ export async function generate({
   }
   if (!Object.hasOwn(models, kind)) throw new Error('不支持此任务类型')
   if (!apiKey) throw new Error('请先配置模型密钥')
-  const model = payload.model || models[kind][0]
-  if (!models[kind].includes(model)) throw new Error('不支持的模型：' + String(model).slice(0, 50))
+  const external = profile && !['openai', 'gemini'].includes(profile.provider)
+  if (profile && !external && (kind === 'video') !== (profile.provider === 'gemini')) {
+    throw new Error('供应商与任务类型不匹配')
+  }
+  const available = external ? profile.models?.[kind] : models[kind]
+  const model = payload.model || available?.[0]
+  if (!model || !available?.includes(model)) throw new Error('不支持的模型')
   const timeout = AbortSignal.timeout(600000)
-  const send = (route, body) =>
-    request(route, body, apiKey, signal ? AbortSignal.any([signal, timeout]) : timeout)
+  const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const send = (route, body) => request(route, body, apiKey, deadline)
   const save = async (file, content) => {
     if (!content?.length) throw new Error('模型未返回有效素材，请检查输入或审核状态')
     await writeFile(file, content, { signal })
     onProgress(100)
     return { path: file }
+  }
+  const references = []
+  if (kind === 'image' || (kind === 'video' && !upstreamId)) {
+    const urls = [
+      ...new Set(
+        [
+          payload.reference,
+          ...(kind === 'image' && Array.isArray(payload.references) ? payload.references : []),
+        ].filter(Boolean),
+      ),
+    ].slice(0, 5)
+    if (kind === 'image' && urls.length && profile?.edits === false) {
+      throw new Error('此模型配置不支持参考图')
+    }
+    for (const url of urls) references.push(await referenceImage(url, resolveFile, deadline))
+    onProgress(15)
+  }
+  if (external) {
+    const result = await generateProfile({
+      kind, profile, apiKey, payload, model, prompt, speed, references,
+      signal: deadline, onProgress, upstreamId, onUpstreamId, publicTransport,
+    })
+    if ((result.content ?? result.text).includes(apiKey)) {
+      throw new ModelError('invalid_response', '模型服务返回内容包含敏感信息')
+    }
+    if (result.file) return save(join(outputDir, result.file), result.content)
+    onProgress(100)
+    return result
   }
   if (kind === 'text') {
     const result = await send('responses', { model, input: prompt, store: false })
@@ -179,32 +173,13 @@ export async function generate({
       await send('audio/speech', { model, voice, input: prompt, speed, response_format: 'mp3' }),
     )
   }
-  const urls = [
-    ...new Set(
-      [
-        payload.reference,
-        ...(kind === 'image' && Array.isArray(payload.references) ? payload.references : []),
-      ].filter(Boolean),
-    ),
-  ].slice(0, 5)
-  const reference = urls.length ? await referenceImage(urls[0], resolveFile, signal) : null
-  onProgress(15)
+  const [reference] = references
   if (kind === 'image') {
     const size = payload.ratio === '16:9' ? '1536x864' : payload.ratio === '1:1' ? '1024x1024' : '864x1536'
     const fields = { model, prompt, size, quality: 'medium', output_format: 'png' }
-    let response
-    if (reference) {
-      const body = new FormData()
-      for (const [key, value] of Object.entries(fields)) body.set(key, value)
-      body.append('image[]', new Blob([reference], { type: 'image/png' }), 'reference.png')
-      for (const [i, url] of urls.slice(1).entries()) {
-        const png = await referenceImage(url, resolveFile, signal)
-        body.append('image[]', new Blob([png], { type: 'image/png' }), 'reference-' + (i + 2) + '.png')
-      }
-      response = await send('images/edits', body)
-    } else {
-      response = await send('images/generations', fields)
-    }
+    const response = reference
+      ? await send('images/edits', editForm(fields, references))
+      : await send('images/generations', fields)
     return save(join(outputDir, 'art.png'), Buffer.from(response.data?.[0]?.b64_json || '', 'base64'))
   }
   const input = reference

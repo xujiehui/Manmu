@@ -10,7 +10,12 @@ export const cloudVoices = [
   'ballad', 'echo', 'fable', 'sage', 'shimmer', 'verse',
 ]
 // Unknown or unavailable system voices must never cause a switch to a billed service.
-export const isLocalVoice = voice => !cloudVoices.includes(voice)
+export const isLocalVoice = voice => !cloudVoices.includes(voice) && !String(voice).startsWith('cloud:')
+export const voiceKey = (provider, id) => provider === 'openai' ? id : 'cloud:' + provider + ':' + id
+export const providerNames = {
+  openai: 'OpenAI', gemini: 'Gemini', local: '本地', ark: '火山方舟', doubao: '豆包语音', compatible: '兼容服务',
+}
+export const builtinProvider = kind => kind === 'video' ? 'gemini' : modelOptions[kind] ? 'openai' : 'local'
 export const costs = { text: 2, image: 10, video: 80, speech: 2, 'local-speech': 0, export: 0 }
 export const kinds = {
   text: '剧本',

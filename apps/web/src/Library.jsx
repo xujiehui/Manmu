@@ -1,4 +1,5 @@
 import { voiceOptions } from './voices'
+import { useRoute, RouteSelect } from './Routes'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AudioLines,
@@ -92,7 +93,9 @@ function Preview({ asset, full }) {
   return <img src={asset.url} alt="" loading="lazy" />
 }
 
-function Assets({ capabilities, project, patch, notify, readOnly, upload, generate }) {
+function Assets(t) {
+  const { capabilities, project, patch, notify, readOnly, upload, generate } = t
+  const drawing = useRoute(t, 'image', project.id)
   const [filter, setFilter] = useState('全部')
   const [query, setQuery] = useState('')
   const [selected, select] = useState('')
@@ -183,6 +186,7 @@ function Assets({ capabilities, project, patch, notify, readOnly, upload, genera
         const ratio = asset.type === '角色' ? '9:16' : project.ratio
         const { url } = await generate({
           type: 'image',
+          route: drawing.value,
           label: '绘制 · ' + asset.name,
           input: { prompt, ratio, reference: asset.url || undefined },
         })
@@ -191,6 +195,7 @@ function Assets({ capabilities, project, patch, notify, readOnly, upload, genera
     } catch (e) {
       if (e.message) notify(e.message)
     } finally {
+      if (!file) drawing.clear()
       setBusy('')
     }
   }
@@ -371,6 +376,7 @@ function Assets({ capabilities, project, patch, notify, readOnly, upload, genera
                 </button>
               </div>
             )}
+            {editableImage && <RouteSelect {...drawing.props} disabled={locked} />}
             <label>
               名称
               <input
@@ -631,7 +637,9 @@ const boardPrompt =
 const adaptPrompt =
   '保留人物姓名、叙事逻辑和重要情节，改编为可拍摄的短篇漫画剧本。场景标题格式为“场景 1：地点”，动作说明以“△”起头，台词与旁白采用“姓名：内容”独占一行。只输出剧本正文。'
 
-function Script({ project, episode, patch, patchEpisode, generate, readOnly, notify, go }) {
+function Script(t) {
+  const { project, episode, patch, patchEpisode, generate, readOnly, notify, go } = t
+  const writing = useRoute(t, 'text', episode.id)
   const [dialog, setDialog] = useState(null)
   const [busy, setBusy] = useState('')
   const [guidance, setGuidance] = useState('')
@@ -685,6 +693,7 @@ function Script({ project, episode, patch, patchEpisode, generate, readOnly, not
     try {
       const { text } = await generate({
         type: 'text',
+        route: writing.value,
         label: label + ' · ' + episode.name,
         input: { prompt },
       })
@@ -698,6 +707,7 @@ function Script({ project, episode, patch, patchEpisode, generate, readOnly, not
     } catch (e) {
       if (e.message) notify(e.message)
     } finally {
+      writing.clear()
       setBusy('')
     }
   }
@@ -836,6 +846,7 @@ function Script({ project, episode, patch, patchEpisode, generate, readOnly, not
           <h3>
             <WandSparkles /> AI 编剧
           </h3>
+          <RouteSelect {...writing.props} disabled={!!busy} />
           <textarea
             rows={4}
             value={guidance}

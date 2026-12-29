@@ -6,6 +6,7 @@
   "exports": {
     "./render": "./render.mjs",
     "./providers": "./providers.mjs",
+    "./secure-http": "./secure-http.mjs",
     "./process": "./media-process.mjs",
     "./preflight": "./preflight.mjs"
   },
@@ -20,6 +21,8 @@
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@ffprobe-installer/ffprobe": "^2.1.2",
     "@napi-rs/canvas": "^0.1.80",
-    "archiver": "^7.0.1"
+    "archiver": "^7.0.1",
+    "ipaddr.js": "^1.9.1",
+    "undici": "^7.30.5"
   }
 }

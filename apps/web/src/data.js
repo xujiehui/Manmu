@@ -5,18 +5,6 @@ export const stamp = (t) => {
   const ticks = Math.round(t * 10)
   return clock(ticks / 10) + '.' + (ticks % 10)
 }
-export function modelAccess(user, type) {
-  if (type === 'local-speech' || type === 'export') return { source: 'local', available: true }
-  const personal = localStorage.getItem('source') === 'personal'
-  const google = type === 'video'
-  return {
-    source: personal ? 'personal' : 'platform',
-    provider: google ? 'Gemini' : 'OpenAI',
-    available: personal
-      ? google ? user.hasGeminiKey : user.hasKey
-      : google ? user.geminiPlatform : user.platform,
-  }
-}
 export const seconds = (shots) => shots.reduce((t, s) => t + Number(s.duration), 0)
 export { models, costs, kinds } from '@manmu/core'
 export const blankShot = () => ({

@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from 'react'
 import {
+  Bot,
   Check,
   CircleAlert,
   Coins,
+  FileText,
+  Film,
+  Image,
   KeyRound,
   LogIn,
   LogOut,
@@ -11,12 +15,15 @@ import {
   RefreshCw,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   UserPlus,
   UserRound,
 } from 'lucide-react'
 import { api } from './data.js'
-import { models, kinds, costs, modelOptions } from '@manmu/core'
+import { models, kinds, costs } from '@manmu/core'
+import { defaultRoute, RouteSelect } from './Routes'
+import PersonalServices from './PersonalServices'
 import './management.css'
 
 const roles = { owner: '所有者', editor: '创作者', reviewer: '审核者', viewer: '访客' }
@@ -30,11 +37,11 @@ const statuses = {
 const sources = { personal: '个人密钥', platform: '平台额度', local: '本地' }
 const date = (ms) => new Date(ms).toLocaleString('zh-CN')
 
-function Switch({ value, onChange, options }) {
+function Switch({ value, onChange, options, disabled }) {
   return (
     <div className="mg-switch">
       {Object.entries(options).map(([id, text]) => (
-        <button key={id} aria-pressed={value === id} onClick={() => onChange(id)}>
+        <button key={id} aria-pressed={value === id} disabled={disabled} onClick={() => onChange(id)}>
           {text}
         </button>
       ))}
@@ -320,16 +327,20 @@ function Connection({ name, provider, active, source, choices, result, setResult
   return (
     <div className="mg-connection">
       <div className="mg-line">
-        <strong>{name}</strong>
-        <small className={'mg-fill ' + (active ? 'mg-positive' : '')}>
-          {active ? '已配置' : '未配置'}
-        </small>
+        {provider === 'openai' ? <Bot /> : <Sparkles />}
+        <div className="mg-fill">
+          <strong>{name}</strong>
+          <small>
+            <span className={active ? 'mg-positive' : ''}>{active ? '已配置' : '未配置'}</span>
+            {provider === 'openai' ? ' · 剧本、画面、配音' : ' · 视频'}
+          </small>
+        </div>
         <button disabled={props.busy || !active} onClick={test} aria-label={name + ' 测试连接'}>
           <PlugZap />
           {testing ? '检测中' : '测试连接'}
         </button>
       </div>
-      {source === 'personal' && (
+      {source === 'personal' && !props.user.guest && (
         <PersonalKey
           {...props}
           name={name}
@@ -386,45 +397,22 @@ function LocalSpeech({ capabilities }) {
   )
 }
 
-function Models(props) {
-  const { user, notify, close } = props
+function Builtins({ choices, ...props }) {
+  const { user } = props
   const [results, setResults] = useState({})
-  const [source, setSource] = useState(
-    localStorage.getItem('source') === 'personal' ? 'personal' : 'platform',
-  )
-  const [choices, choose] = useState(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem('manmu-models'))
-      return Object.fromEntries(
-        Object.entries(models).map(([kind, defaultId]) => [
-          kind,
-          modelOptions[kind].includes(stored?.[kind]) ? stored[kind] : defaultId,
-        ]),
-      )
-    } catch {
-      return models
-    }
-  })
-  const save = () => {
-    localStorage.setItem('source', source)
-    localStorage.setItem('manmu-models', JSON.stringify(choices))
-    notify('模型偏好已保存')
-    close()
-  }
+  const [source, setSource] = useState('platform')
   const personal = source === 'personal'
   return (
     <>
-      <Switch value={source} onChange={setSource} options={{ platform: '平台额度', personal: '个人密钥' }} />
+      <hr />
+      <strong>内置服务</strong>
+      <Switch value={source} onChange={setSource} disabled={props.busy}
+        options={{ platform: '平台额度', personal: '个人密钥' }} />
       <div className="mg-line mg-source">
         {personal ? <KeyRound /> : <Coins />}
-        <div className="mg-fill">
-          <strong>{personal ? '个人 API 密钥' : '平台余额 ' + user.credits + ' 点'}</strong>
-          <small>
-            {personal
-              ? '由供应商直接计费，不消耗平台点数。密钥加密保存在当前服务器。'
-              : '任务提交后预留点数，成功后扣除，失败或取消后退回。'}
-          </small>
-        </div>
+        <small className="mg-fill">
+          {personal ? '个人密钥由供应商直接计费。' : '平台余额 ' + user.credits + ' 点，失败或取消后退回。'}
+        </small>
       </div>
       {['OpenAI', 'Gemini'].map((name) => {
         const key = source + name
@@ -450,38 +438,68 @@ function Models(props) {
           />
         )
       })}
-      <small>连接测试仅读取可见模型清单，不提交素材、不扣点。实际生成权限以供应商为准。</small>
-      <hr />
-      <strong>默认模型</strong>
-      {Object.keys(models).map((kind) => (
-        <div className="mg-line mg-model" key={kind}>
-          <span>{kinds[kind]}</span>
-          {modelOptions[kind].length > 1 ? (
-            <select
-              aria-label={kind === 'image' ? '图像模型' : kinds[kind] + '模型'}
-              value={choices[kind]}
-              className="mg-fill"
-              onChange={(e) => choose({ ...choices, [kind]: e.target.value })}
-            >
-              {modelOptions[kind].map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                  {results[source + 'OpenAI']?.available?.[kind]?.includes(name) && ' · 可见'}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="mg-fill">{choices[kind]}</span>
-          )}
-          <small>{personal ? '供应商计费' : costs[kind] + ' 点/次'}</small>
-        </div>
-      ))}
+      <small>测试连接只读取模型目录，不提交素材。实际生成权限以供应商为准。</small>
       <LocalSpeech capabilities={props.capabilities} />
-      <small>生成时，提示词和所选参考素材会发送至对应模型服务商。</small>
-      <button className="mg-action" disabled={props.busy} onClick={save}>
-        <Check />
-        保存偏好
-      </button>
+    </>
+  )
+}
+
+const kindIcons = { text: FileText, image: Image, video: Film, speech: Mic }
+
+function Models(props) {
+  const { user, notify, close, busy, capabilities, submit, refreshModels } = props
+  const [tab, switchTab] = useState('defaults')
+  const [draft, change] = useState({})
+  const routes = Object.keys(models).map(kind => [kind, draft[kind] || defaultRoute(props, kind)])
+  const save = () => submit(async () => {
+    const choices = Object.fromEntries(Object.entries(draft).map(([kind, { profileId, model, source }]) =>
+      [kind, { profileId, model, source }]))
+    await api('/model-defaults', 'PUT', choices)
+    await refreshModels()
+    notify('模型偏好已保存')
+    close()
+  })
+  return (
+    <>
+      <Switch value={tab} onChange={switchTab} disabled={busy}
+        options={{ defaults: '默认模型', services: '服务管理' }} />
+      {user.guest && (
+        <button onClick={() => props.open('account')}>
+          <LogIn /> 登录或注册后管理个人服务和偏好
+        </button>
+      )}
+      {tab === 'services' ? (
+        <PersonalServices {...props}>
+          <Builtins {...props} choices={Object.fromEntries(routes.map(([kind, route]) =>
+            [kind, ['openai', 'gemini'].includes(route.profileId) ? route.model : models[kind]]))} />
+        </PersonalServices>
+      ) : (
+        <>
+          <fieldset className="mg-defaults" disabled={busy || user.guest || !capabilities}>
+            {routes.map(([kind, value]) => {
+              const Icon = kindIcons[kind]
+              return (
+                <div className="mg-default" key={kind}>
+                  <div className="mg-kind">
+                    <strong className="mg-line"><Icon />{kinds[kind]}</strong>
+                    <small>{value.source === 'platform' ? costs[kind] + ' 点/次' : '外部计费'}</small>
+                  </div>
+                  <RouteSelect t={props} kind={kind} value={value}
+                    onChange={route => change({ ...draft, [kind]: route })} />
+                </div>
+              )
+            })}
+          </fieldset>
+          <LocalSpeech capabilities={capabilities} />
+          <small>生成时，提示词和所选参考素材会发送至对应模型服务商。</small>
+          {!user.guest && (
+            <button className="mg-action" disabled={busy || !capabilities || !Object.keys(draft).length} onClick={save}>
+              <Check />
+              保存偏好
+            </button>
+          )}
+        </>
+      )}
     </>
   )
 }

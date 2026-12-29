@@ -17,7 +17,7 @@
 
 ## 生成
 
-云端任务的 `source` 传 `platform` 或 `personal`；本机配音和导出传 `local`。平台和个人密钥不自动切换。Google 与 OpenAI 密钥不能混用。所有生成任务的 `input.prompt` 必填，`input.model` 省略时使用下表首选项。
+云端任务的 `source` 传 `platform` 或 `personal`；本机配音和导出传 `local`。平台和个人密钥不自动切换。Google 与 OpenAI 密钥不能混用。所有生成任务的 `input.prompt` 必填。兼容旧客户端：不提供 `profileId` 表示使用内置服务，内置服务未指定 `input.model` 时使用下表首选项。
 
 | type | 平台密钥 | 适配器及可选参数 |
 |---|---|---|
@@ -28,6 +28,21 @@
 | local-speech | 无 | 调用服务主机上的 macOS say 或 Windows System.Speech（后者待实机验收），voice 取自 GET /api/capabilities 返回的 localSpeech.voices[].id，speed 范围同上。 |
 
 云端接口测试使用模拟请求，不代表任何特定账号有模型访问权。官方 [OpenAI 模型变更](https://developers.openai.com/api/docs/deprecations) 公告列出的 gpt-4o-mini-tts、gpt-image-2 截止日期分别为 2027-01-06、2027-02-10。升级时同时检查模型白名单、接口格式及默认选项；图片可手动切换到 Flare 或 Sunburst。视频使用 [Gemini Omni REST](https://aistudio.google.com/docs/omni)。
+
+### 个人服务与模型
+
+注册账号可在模型设置中维护多套服务。`GET /api/capabilities` 返回本人的服务和默认选择。提交个人服务任务时须指定 `source: "personal"`、服务的 `profileId` 和 `profileVersion`，以及该能力下已配置的 `input.model`。任务不消耗平台额度，外部费用由供应商收取。
+
+| provider | 接口与能力 |
+|---|---|
+| `ark` | 火山方舟北京区域 API Key。豆包文本用 Chat Completions；[Seedream](https://docs.volcengine.com/docs/ark/image-generation-api) 最多发送 5 张项目参考图；[Seedance](https://docs.volcengine.com/docs/82379/1520757) 支持一张首帧，关闭自动配音。模型填已开通的 Model ID 或 Endpoint ID。 |
+| `doubao` | [豆包语音 V3 SSE](https://www.volcengine.com/docs/6561/1598757?lang=zh)，单独配置语音控制台 API Key、资源 `seed-tts-2.0` 和对应的 2.0 音色。 |
+| `compatible` | 公网 HTTPS OpenAI 兼容服务，Base URL 包含版本路径（如 `https://example.org/v1`），但不含终端操作名。支持 `chat/completions`、`images/generations`、`images/edits` 和 `audio/speech`。不支持参考图编辑时将 `edits` 设为 `false`。不支持视频。 |
+
+- 个人服务音色列表使用原始音色 ID；任务 `input.voice` 使用 `cloud:供应商:音色ID`，例如 `cloud:doubao:zh_female_shuangkuaisisi_uranus_bigtts`。旧 OpenAI 音色和本地音色仍用原 ID。
+- `POST /api/models/test` 仅读取模型目录，不发生成请求。目录可见不表示账号有生成权限。豆包语音不提供该目录检查，因此返回未验证。
+- Seedance 时长向上取整，限制为 4 至 15 秒；可识别的 2.5、2.6 型号上限 30 秒。取得上游任务编号后，轮询或下载中断可手动重试原任务，不重复创建。供应商明确返回失败、取消或过期后，再次重试会新建任务，可能产生费用。未能取得编号时，应先核对供应商侧提交状态。
+- 仅使用可信供应商。参考图经处理后发送，生成结果中的远程素材须通过公网 HTTPS 直接下载，不允许重定向，不会附带模型密钥。停用、修改或删除配置后，原版本的任务不可重试。
 
 ## 导出前检查
 

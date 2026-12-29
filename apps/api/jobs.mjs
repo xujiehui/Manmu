@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
-import { costs as prices } from '@manmu/core'
+import { builtinProvider, cloudVoices, costs as prices, models, modelOptions, voiceKey } from '@manmu/core'
+import { resolveProfile } from './models.mjs'
 import { preflight } from '@manmu/media/preflight'
 import { generate as providerGenerate, ModelError, systemVoices } from '@manmu/media/providers'
 import { check, jobMetadata } from './store.mjs'
@@ -9,19 +10,20 @@ import { readProject, assetResolver, editRoles } from './projects.mjs'
 import { production, publicFields, view, validId } from './production.mjs'
 import { checkMovie } from './reviews.mjs'
 
-function apiKey(store, job) {
-  if (job.source === 'local') return
-  const google = job.type === 'video'
-  const column = google ? 'gemini' : 'openai'
+function credentials(store, job) {
+  const column = builtinProvider(job.type)
+  if (job.profileId !== column) return resolveProfile(store, job.userId, job)
+  if (job.source === 'local') return {}
+  const google = column === 'gemini'
   const name = google ? 'Gemini' : 'OpenAI'
   if (job.source === 'platform') {
     const value = google ? store.env.GEMINI_API_KEY : store.env.OPENAI_API_KEY
     check(value, 400, '平台尚未配置 ' + name + ' 服务')
-    return value
+    return { apiKey: value }
   }
   const value = store.get('SELECT openai,gemini FROM users WHERE id=?', job.userId)?.[column]
   check(value, 400, '请先配置 ' + name + ' 密钥')
-  return store.decrypt(value, job.userId + column)
+  return { apiKey: store.decrypt(value, job.userId + column) }
 }
 
 export function jobs(api, store, { art, render, generate }) {
@@ -49,7 +51,7 @@ export function jobs(api, store, { art, render, generate }) {
       check(total <= project.data.budget, 402, '本次任务将超出项目预算，请调整预算')
     }
     for (const job of rows) {
-      apiKey(store, job)
+      credentials(store, job)
       post(job.userId, -job.cost, '提交任务', job)
     }
   }
@@ -78,7 +80,7 @@ export function jobs(api, store, { art, render, generate }) {
     let outputDir
     try {
       readProject(store, job.userId, job.projectId, editRoles)
-      const key = apiKey(store, job)
+      const { apiKey, profile } = credentials(store, job)
       const payload = JSON.parse(job.input)
       outputDir = await mkdtemp(join(store.work, 'job-'))
       const options = {
@@ -100,7 +102,14 @@ export function jobs(api, store, { art, render, generate }) {
         result = await render({ ...options, project, episode })
         validate()
       } else {
-        result = await generate({ ...options, apiKey: key, kind: job.type })
+        const voice = profile && job.type === 'speech'
+          ? profile.voices.find(id => voiceKey(profile.provider, id) === payload.voice)
+          : payload.voice
+        result = await generate({
+          ...options, payload: { ...payload, voice, model: job.model || payload.model },
+          apiKey, profile, kind: job.type, upstreamId: job.upstreamId,
+          onUpstreamId: id => run('UPDATE jobs SET upstreamId=? WHERE id=?', id, job.id),
+        })
       }
       signal.throwIfAborted()
       let file
@@ -121,7 +130,7 @@ export function jobs(api, store, { art, render, generate }) {
             source: 'generated', dialogue: prompt, prompt,
             speaker: typeof payload.speaker === 'string' ? payload.speaker : '',
             voice: typeof payload.voice === 'string' ? payload.voice : '',
-            speed: Number(payload.speed) || 1, model: job.model, at: Date.now(),
+            speed: Number(payload.speed) || 1, model: job.model, provider: job.provider, at: Date.now(),
           }
         }
         run("UPDATE jobs SET status='success',progress=100,result=? WHERE id=?", JSON.stringify(data), job.id)
@@ -206,11 +215,16 @@ export function jobs(api, store, { art, render, generate }) {
     check(typeof type === 'string' && Object.hasOwn(prices, type), 400, '无效任务类型')
     check(prices[type] ? ['personal', 'platform'].includes(source) : source === 'local', 400, '请选择有效的计费方式')
     check(input && typeof input === 'object' && !Array.isArray(input), 400, '缺少任务内容')
+    const builtin = builtinProvider(type)
+    const { profileId = builtin, profileVersion = null } = req.body
+    check(validId(profileId) && (profileId === builtin ? profileVersion === null :
+      source === 'personal' && Number.isSafeInteger(profileVersion)), 400, '服务配置与计费方式不匹配')
     const payload = JSON.stringify(input)
     check(Buffer.byteLength(payload) <= 262144, 413, '任务内容过长，请分段提交')
     const existing = get('SELECT * FROM jobs WHERE id=?', id)
     if (existing) {
       check(existing.userId === userId && existing.projectId === projectId && existing.source === source &&
+        existing.profileId === profileId && existing.profileVersion === profileVersion &&
         existing.type === type && existing.input === payload && existing.batchId === batchId, 409, '任务编号重复')
       return res.json(current(id))
     }
@@ -222,14 +236,29 @@ export function jobs(api, store, { art, render, generate }) {
       check(input.revision === project.revision, 409, '项目已更新，请重新检查后再导出')
     }
     if (type === 'export') checkMovie(project.data, input)
-    const job = { id, userId, projectId, source, type, cost: source === 'platform' ? prices[type] : 0 }
-    const { episodeId, model } = jobMetadata(input, shotId, project.data)
+    const { episodeId, model: requested } = jobMetadata(input, shotId, project.data)
+    const model = requested ?? (profileId === builtin ? models[type] : null) ?? null
+    const job = { id, userId, projectId, source, type, model, profileId, profileVersion,
+      cost: source === 'platform' ? prices[type] : 0 }
+    let provider = builtin
+    if (profileId !== builtin) {
+      const { profile } = credentials(store, job)
+      provider = profile.provider
+      if (type === 'speech') check(profile.voices.some(id => voiceKey(provider, id) === input.voice),
+        400, '所选服务不支持该音色')
+      if (type === 'image' && profile.edits === false && provider === 'compatible')
+        check(!input.reference && !input.references?.length, 400, '所选服务不支持参考图')
+    } else if (source !== 'local' && generate === providerGenerate) {
+      check((input.model == null || requested) && modelOptions[type].includes(model), 400, '不支持该模型')
+      if (type === 'speech') check(!input.voice || cloudVoices.includes(input.voice), 400, '不支持的配音音色')
+    }
     atomic(() => {
-      run(`INSERT INTO jobs (id,userId,projectId,type,source,input,snapshot,shotId,label,cost,status,createdAt,episodeId,model,batchId)
-        VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?)`, id, userId, projectId, type, source, payload,
+      run(`INSERT INTO jobs (id,userId,projectId,type,source,input,snapshot,shotId,label,cost,status,createdAt,episodeId,model,batchId,provider,profileId,profileVersion)
+        VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?)`, id, userId, projectId, type, source, payload,
         type === 'export' ? JSON.stringify(project.data) : null,
         typeof shotId === 'string' ? shotId.slice(0, 100) : null,
-        typeof label === 'string' ? label.slice(0, 200) : type, job.cost, Date.now(), episodeId, model, batchId)
+        typeof label === 'string' ? label.slice(0, 200) : type, job.cost, Date.now(), episodeId, model, batchId,
+        provider, profileId, profileVersion)
       reserve([job], project)
     })
     res.json(current(id))

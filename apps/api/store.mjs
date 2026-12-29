@@ -41,6 +41,14 @@ export function openStore(env) {
       password TEXT, admin INTEGER DEFAULT 0, credits INTEGER DEFAULT 0 CHECK(credits >= 0),
       openai TEXT, gemini TEXT
     );
+    CREATE TABLE IF NOT EXISTS modelProfiles (
+      id TEXT PRIMARY KEY, userId TEXT NOT NULL REFERENCES users(id), version INTEGER NOT NULL,
+      config TEXT NOT NULL, secret TEXT NOT NULL, enabled INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS userProfiles ON modelProfiles(userId);
+    CREATE TABLE IF NOT EXISTS modelDefaults (
+      userId TEXT PRIMARY KEY REFERENCES users(id), choices TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS sessions (
       hash TEXT PRIMARY KEY, userId TEXT REFERENCES users(id), expiresAt INTEGER NOT NULL
     );
@@ -65,7 +73,7 @@ export function openStore(env) {
       id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id), projectId TEXT REFERENCES projects(id),
       type TEXT, input TEXT, snapshot TEXT, source TEXT, shotId TEXT, label TEXT, cost INTEGER,
       status TEXT, progress INTEGER DEFAULT 0, error TEXT, result TEXT, createdAt INTEGER,
-      episodeId TEXT, model TEXT, batchId TEXT
+      episodeId TEXT, model TEXT, batchId TEXT, profileId TEXT, profileVersion INTEGER, provider TEXT, upstreamId TEXT
     );
     CREATE INDEX IF NOT EXISTS projectJobs ON jobs(projectId,createdAt);
     CREATE INDEX IF NOT EXISTS workerQueue ON jobs(status,createdAt);
@@ -114,8 +122,13 @@ export function openStore(env) {
   // Only old databases need backfilling. Unknown episodes remain unassigned on future boots.
   atomic(() => {
     const columns = new Set(all('PRAGMA table_info(jobs)').map(c => c.name))
-    for (const key of ['episodeId', 'model', 'batchId']) {
+    for (const key of ['episodeId', 'model', 'batchId', 'profileId', 'provider', 'upstreamId']) {
       if (!columns.has(key)) run('ALTER TABLE jobs ADD COLUMN ' + key + ' TEXT')
+    }
+    if (!columns.has('profileVersion')) run('ALTER TABLE jobs ADD COLUMN profileVersion INTEGER')
+    if (!columns.has('provider')) {
+      run("UPDATE jobs SET provider=CASE WHEN source='local' THEN 'local' WHEN type='video' THEN 'gemini' ELSE 'openai' END")
+      run("UPDATE jobs SET profileId=provider")
     }
     if (!columns.has('episodeId')) {
       const select = db.prepare('SELECT id,shotId,input FROM jobs WHERE projectId=?')

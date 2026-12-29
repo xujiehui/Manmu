@@ -1,5 +1,6 @@
 import { reviewStatus } from '@manmu/core/review'
 import { isLocalVoice } from '@manmu/core'
+import { useRoute, RouteSelect, routeInfo } from './Routes'
 import {
   projectVoice as voiceOf,
   audioStatus,
@@ -26,7 +27,6 @@ import {
   LockKeyhole,
   LockKeyholeOpen,
   Upload,
-  ChevronRight,
   Check,
   Copy,
   Trash2,
@@ -59,11 +59,9 @@ import {
   stamp,
   seconds,
   blankShot,
-  models,
   costs,
   linkedAssets,
   snapshotAssets,
-  modelAccess,
 } from './data'
 import { Icon, Select, Thumb, Modal, attach, fieldKey } from './common'
 
@@ -157,12 +155,15 @@ function BatchQuote({ t, targets, type, busy, start }) {
   const [balance, read] = useState(null)
   const [problem, setProblem] = useState('')
   const [attempt, retry] = useState(0)
-  const personal = localStorage.getItem('source') === 'personal'
+  const kind = type === 'audio' ? 'speech' : type
+  const selection = useRoute(t, kind, t.episode.id)
+  const personal = selection.value.source === 'personal'
   const local =
     type === 'audio'
       ? targets.filter((s) => request(t.project, s, 0, type).type === 'local-speech').length
       : 0
-  const invalid = local && targets.filter((s) => voiceProblem(t.capabilities, voiceOf(t.project, s))).length
+  const invalid = type === 'audio' && targets.filter((s) =>
+    voiceProblem(t.capabilities, voiceOf(t.project, s), selection.value)).length
   const cloud = targets.length - local
   const total = personal ? 0 : cloud * costs[type === 'audio' ? 'speech' : type]
   const needsQuote = total > 0
@@ -189,6 +190,7 @@ function BatchQuote({ t, targets, type, busy, start }) {
   const over = needsQuote && balance !== null && balance < total
   return (
     <>
+      {cloud > 0 && <RouteSelect {...selection.props} disabled={busy} />}
       <div className="row wrap">
         {local > 0 && <span>本地 {local} 镜</span>}
         {invalid > 0 && <small className="warn">{invalid} 镜音色不可用，请先改选音色</small>}
@@ -207,7 +209,7 @@ function BatchQuote({ t, targets, type, busy, start }) {
       <button
         className="primary"
         disabled={!targets.length || !!invalid || busy || over || (needsQuote && balance === null)}
-        onClick={start}
+        onClick={() => start(selection.value)}
       >
         <Sparkles size={17} />
         生成 {targets.length} 个镜头
@@ -251,9 +253,12 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
   const label = tab === 'image' ? '画面' : tab === 'video' ? '视频' : '配音',
     input = useRef()
   const req = request(p, s, index, tab)
-  const reason = tab === 'audio' && voiceProblem(t.capabilities, req.input.voice)
-  const model = { ...models, ...JSON.parse(localStorage.getItem('manmu-models') || '{}') }[req.type]
-  const { available, source, provider } = modelAccess(t.user, req.type)
+  const selection = useRoute(t, tab === 'audio' ? 'speech' : tab, s.id)
+  const writing = useRoute(t, 'text', s.id)
+  const reason = tab === 'audio' && voiceProblem(t.capabilities, req.input.voice, selection.value)
+  const route = req.type === 'local-speech' ? { source: 'local' } : selection.value
+  const { source } = route
+  const { available, provider } = routeInfo(t, req.type, route)
   const cost = source === 'platform' ? costs[req.type] : 0
   const assets = linkedAssets(p, s)
   const improve = async () => {
@@ -262,6 +267,7 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
       opt(true)
       const { text } = await generate({
         type: 'text',
+        route: writing.value,
         label: '优化描述',
         shotId: s.id,
         input: {
@@ -274,6 +280,7 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
     } catch (e) {
       notify(e)
     } finally {
+      writing.clear()
       opt(false)
     }
   }
@@ -364,6 +371,7 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
                 value={tab === 'image' ? s.description : (s.action ?? s.description)}
                 onChange={(e) => update({ [tab === 'image' ? 'description' : 'action']: e.target.value })}
               />
+              {tab === 'image' && <RouteSelect {...writing.props} disabled={optimizing} />}
             </div>
             <div>
               <div className="propHeader">
@@ -428,10 +436,14 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
                 onChange={(e) => update({ dialogue: e.target.value })}
               />
             </label>
+            <div className="propIntro">
+              云端配音模型
+              <RouteSelect {...selection.props} disabled={busy} />
+            </div>
             <label>
               音色
               <Select
-                options={voiceOptions(t.capabilities, req.input.voice)}
+                options={voiceOptions(t.capabilities, req.input.voice, selection.value)}
                 value={req.input.voice}
                 onChange={(voice) => update({ voice })}
               />
@@ -483,22 +495,16 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
         </div>
       </fieldset>
       <div className="genFooter">
-        {source !== 'local' && (
-          <button className="model" title="模型设置" onClick={() => open('models')}>
-            <Box size={16} />
-            <span>{model === 'gpt-image-2' ? 'GPT Image 2' : model}</span>
-            <small>{source === 'personal' ? '个人密钥' : '平台额度'}</small>
-            <ChevronRight size={15} />
-          </button>
-        )}
+        {tab !== 'audio' && <RouteSelect {...selection.props} disabled={disabled || busy} />}
         {source === 'local' && <small>本地配音 · 不消耗额度</small>}
         <button
           className="primary"
           disabled={disabled || busy || !!reason}
-          onClick={() => (available ? run([s], tab) : open('models'))}
+          onClick={() => available ? run([s], tab, selection.value).finally(selection.clear) : open('models')}
         >
           {busy ? <LoaderCircle size={17} className="spin" /> : <Sparkles size={17} />}{' '}
-          {busy ? '生成中' : available ? '生成' + label : '配置 ' + provider + ' 服务'}
+          {busy ? '生成中' : available ? '生成' + label :
+            provider.length > 10 ? '配置模型服务' : '配置 ' + provider + ' 服务'}
           {available && !!cost && (
             <span>
               <Coins size={14} />
@@ -757,10 +763,10 @@ export default function Board({ studio: t }) {
     setPanel('')
     show(false)
   }
-  const run = async (list, key) => {
+  const run = async (list, key, selected) => {
     if (!list.length) return
     if (key === 'audio') {
-      const reason = list.map((s) => voiceProblem(t.capabilities, voiceOf(p, s))).find(Boolean)
+      const reason = list.map((s) => voiceProblem(t.capabilities, voiceOf(p, s), selected)).find(Boolean)
       if (reason) return notify(reason)
     }
     const reqs = list.map((s) => request(p, s, shots.indexOf(s), key))
@@ -771,8 +777,10 @@ export default function Board({ studio: t }) {
       return notify('请先填写画面描述或台词')
     try {
       const sources = {}
-      for (const type of new Set(reqs.map((r) => r.type)))
-        sources[type] = t.authorize(type, reqs.filter((r) => r.type === type).length)
+      for (const type of new Set(reqs.map((r) => r.type))) {
+        const inputs = reqs.filter((r) => r.type === type).map(r => r.input)
+        sources[type] = t.authorize(type, inputs.length, selected, inputs)
+      }
       wait(true)
       setPanel('')
       const batchId = reqs.length > 1 ? uid() : undefined
@@ -1336,10 +1344,7 @@ export default function Board({ studio: t }) {
                 targets={targets}
                 type={batchType}
                 busy={busy}
-                start={() => {
-                  setPanel('')
-                  run(targets, batchType)
-                }}
+                start={route => run(targets, batchType, route)}
               />
             </div>
           )}

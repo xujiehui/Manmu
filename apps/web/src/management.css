@@ -130,9 +130,62 @@
 .mg-source small {
   margin-top: 3px;
 }
-.mg-container .mg-model {
+.mg-defaults,
+.mg-service-form {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mg-default {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 0;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.mg-default:first-child {
+  padding-top: 0;
+}
+.mg-default .route-picker select + select {
+  width: 100px;
+}
+.mg-default svg,
+.mg-connection > .mg-line > svg {
+  color: var(--mint);
+}
+.mg-service-head {
+  display: grid;
+  grid-template-columns: minmax(128px, 2fr) minmax(0, 3fr);
+  gap: 10px;
+}
+.mg-service-form label {
+  min-width: 0;
+}
+.mg-service-form .mg-edits {
+  flex-direction: row;
+  align-items: center;
+}
+.mg-service-form .mg-edits input {
+  min-height: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.mg-buttons {
+  display: flex;
+  gap: 4px;
+}
+.mg-container .mg-service-controls {
+  flex-wrap: wrap;
+}
+.mg-container .mg-service-controls .mg-fill {
+  min-width: 120px;
+}
+.mg-connection + .mg-connection {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .mg-container .mg-list {
   max-height: 40dvh;
@@ -175,12 +228,21 @@
   .mg-invite input {
     grid-column: 1 / -1;
   }
-  .mg-container .mg-model {
-    grid-template-columns: 1fr auto;
+  .mg-default,
+  .mg-service-head {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .mg-model .mg-fill {
-    grid-row: 2;
-    grid-column: 1 / -1;
+  .mg-kind {
+    display: flex;
+    justify-content: space-between;
+  }
+  .mg-default .route-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mg-default .route-picker select,
+  .mg-default .route-picker select + select {
+    width: 100%;
   }
 }
 .mg-container .mg-connection {

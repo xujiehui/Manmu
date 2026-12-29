@@ -2,7 +2,7 @@ import { costs } from '@manmu/core'
 import { check } from './store.mjs'
 import { readProject, editRoles } from './projects.mjs'
 
-export const publicFields = 'id,userId,projectId,type,source,label,episodeId,shotId,model,batchId,progress,cost,status,error,result,createdAt'
+export const publicFields = 'id,userId,projectId,type,source,label,episodeId,shotId,provider,model,profileVersion,batchId,progress,cost,status,error,result,createdAt'
 export function view(row, userId) {
   const result = row.result ? JSON.parse(row.result) : null
   if (result?.audioMeta && row.userId !== userId) delete result.audioMeta
@@ -82,7 +82,7 @@ export function production(api, store, { requeue, tick }) {
         check(receipt.projectId === project.id && receipt.batchId === batchId, 409, '请求编号已用于其他批次')
         return JSON.parse(receipt.response)
       }
-      const rows = all(`SELECT id,projectId,userId,type,source,cost FROM jobs
+      const rows = all(`SELECT id,projectId,userId,type,source,cost,model,provider,profileId,profileVersion FROM jobs
         WHERE projectId=? AND userId=? AND batchId=? AND status='failed' ORDER BY rowid LIMIT 151`,
         project.id, userId, batchId)
       check(rows.length <= 150, 429, '单次最多重试 150 个任务')

@@ -1,0 +1,78 @@
+.route-picker {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  align-items: center;
+  gap: 5px;
+}
+.route-picker select {
+  min-width: 0;
+  width: 0;
+  flex: 1 1 auto;
+  font-size: 12px;
+  height: 32px;
+  padding: 0 4px;
+  text-overflow: ellipsis;
+}
+.route-picker select.route-billing,
+.manmu-library .route-picker select.route-billing {
+  flex: none;
+  width: 85px;
+  font-size: 12px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  cursor: pointer;
+}
+.route-model {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 12px;
+  padding: 4px 21px 4px 8px;
+  line-height: 17px;
+  color: var(--text);
+}
+.route-model:hover, .route-model:focus-within, .route-billing:hover {
+  border-color: var(--mint);
+}
+.route-model > div, .route-model small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.route-model > svg {
+  position: absolute;
+  top: calc(50% - 7px);
+  right: 5px;
+  color: var(--muted);
+}
+.route-picker .route-model select,
+.manmu-library .route-picker .route-model select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.propIntro .route-picker {
+  margin-top: 7px;
+}
+.route-picker small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.route-picker .route-settings {
+  flex: none;
+  padding: 0;
+  width: 28px;
+  height: 32px;
+  color: var(--muted);
+}

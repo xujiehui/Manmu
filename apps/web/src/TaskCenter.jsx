@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { providerNames } from '@manmu/core'
 import {
   ChevronLeft,
   ChevronRight,
@@ -99,7 +100,8 @@ export default function TaskCenter({ t }) {
         ' 项失败任务。平台预计 ' +
         j.batchCost +
         ' 点，个人密钥任务由服务商计费。'
-      : '使用原计费方式重新提交：' +
+      : '使用原服务重新提交：' + (providerNames[j.provider] || '') + ' · ' +
+        (j.model || kinds[j.type]) + '，' +
         (j.source === 'personal'
           ? '个人密钥，供应商计费'
           : j.source === 'platform'
@@ -274,7 +276,8 @@ export default function TaskCenter({ t }) {
             {expanded && (
               <div className="tc-result">
                 <small>
-                  {new Date(j.createdAt).toLocaleString()} · {j.model || kinds[j.type]}
+                  {new Date(j.createdAt).toLocaleString()} · {providerNames[j.provider] || j.provider} · {j.model || kinds[j.type]}
+                  {j.profileVersion && ' · v' + j.profileVersion}
                 </small>
                 {result &&
                   j.type !== 'export' &&
