@@ -24,6 +24,7 @@ async function launch(check) {
   try {
     const page = await client.firstWindow({ timeout: 15000 })
     await page.waitForSelector('.projectName', { timeout: 10000 })
+    if (await page.locator('.ov-root').count()) await page.locator('.rail').getByText('分镜', { exact: true }).click()
     assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
     const info = await client.evaluate(({ app }) => ({
       version: app.getVersion(), arch: process.arch, electron: process.versions.electron,

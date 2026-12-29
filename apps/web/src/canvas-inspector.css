@@ -22,6 +22,7 @@
   overscroll-behavior: contain;
 }
 .ci-body > * { flex: none }
+.ci-body label.row { display: flex; align-items: center }
 .ci-body label, .ci-apply label, .ci-links, .ci-results {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

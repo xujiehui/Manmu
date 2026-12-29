@@ -1,4 +1,5 @@
 import { assignedVoice } from './review.mjs'
+import { cameraAt, cameraPath } from './post.mjs'
 
 export const projectVoice = (project, shot) => assignedVoice(project, shot) || 'Tingting'
 
@@ -86,6 +87,12 @@ export function splitShot(shot, offset, nextId) {
   const first = { ...shot, duration: offset }
   const next = { ...shot, id: nextId, duration: Math.round((shot.duration - offset) * 1000) / 1000 }
   if (shot.video) next.trim = Math.round((Number(shot.trim || 0) + offset) * 1000) / 1000
+  const path = cameraPath(shot)
+  if (path && shot.motion === '关键帧') {
+    const mid = cameraAt(path, offset / shot.duration)
+    first.camera = [path[0], mid]
+    next.camera = [mid, path[1]]
+  }
   if (shot.audio) {
     // An open end means "through the end of the source", not the current shot
     // duration. Preserve it across repeated splits until an explicit trim.

@@ -45,6 +45,7 @@ try {
   })
   assert.ok(registered.ok())
   await page.goto(origin)
+  await page.locator('.rail').getByText('分镜', { exact: true }).click()
   await page.locator('.inspector [title="模型设置"]').first().click()
   await click('服务管理')
   await click('添加服务')

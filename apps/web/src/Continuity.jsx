@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { Modal, Select, Thumb } from './common'
 import { pad } from './data'
+import { promptDescription } from './character.mjs'
 import { applyDecision, protection, referencesFor, traceProject } from './continuity.mjs'
 import './continuity.css'
 
@@ -48,7 +49,7 @@ function Comparison({ asset, row }) {
                 <RefImage asset={ref} />
                 <strong>{ref.name}</strong>
                 {asset.type === '角色' && <span><Mic size={13} /> {ref.voice || 'Tingting'}</span>}
-                <p>{ref.description || '暂无设定描述'}</p>
+                <p>{promptDescription(ref) || '暂无设定描述'}</p>
               </>
             ) : (
               <span className="warn">{label === '项目默认' ? row.reasons.join(' · ') : '未绑定'}</span>
@@ -122,7 +123,7 @@ function Confirm({ studio, track, action, rows, close, done }) {
                       <span className="flex">
                         {label}
                         {asset.type === '角色' && ' · ' + (ref.voice || 'Tingting')}
-                        {ref.description && <small>{ref.description}</small>}
+                        {promptDescription(ref) && <small>{promptDescription(ref)}</small>}
                       </span>
                       {(ambiguous ? candidateId === ref.id : version === i) && <Check size={16} />}
                     </button>

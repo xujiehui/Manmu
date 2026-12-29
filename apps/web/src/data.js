@@ -1,4 +1,5 @@
 import { emptyCanvas, validateCanvas } from '@manmu/core/canvas'
+import { boundAsset, pinAsset } from './character.mjs'
 export const uid = () => crypto.randomUUID()
 export const pad = (n, d = 2) => String(n).padStart(d, '0')
 export const clock = (t) => pad(Math.floor(t / 60)) + ':' + pad(Math.floor(t % 60))
@@ -118,12 +119,12 @@ export function sample() {
 }
 
 export function linkedAssets(p, s) {
-  return p.assets.filter((a) => s.assetIds?.includes(a.id)).map((a) => ({ ...a, ...s.bindings?.[a.id] }))
+  return p.assets.filter((a) => s.assetIds?.includes(a.id)).map((a) => boundAsset(a, s))
 }
 export function snapshotAssets(p, s) {
   const entries = linkedAssets(p, s).map((a) => [
     a.id,
-    { name: a.name, url: a.url, description: a.description, voice: a.voice },
+    pinAsset(a),
   ])
   return Object.fromEntries(entries)
 }

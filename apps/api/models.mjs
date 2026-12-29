@@ -32,7 +32,7 @@ async function endpoint(provider, baseUrl) {
 }
 
 async function configuration(input, previous) {
-  const { provider, baseUrl, models, voices = [], visionModels = [], edits = true } = input
+  const { provider, baseUrl, models, voices = [], visionModels = [], edits = true, maskModels = [] } = input
   const name = typeof input.name === 'string' ? input.name.trim() : ''
   check(name && name.length <= 60 && !/\p{C}/u.test(name), 400, '服务名称需为 1 至 60 个字符')
   check(!previous || previous.provider === provider, 400, '不能更换供应商，请新增服务')
@@ -52,17 +52,21 @@ async function configuration(input, previous) {
   check(Array.isArray(voices) && voices.length <= 100 && voices.every(validId) &&
     (!selected.speech || voices.length), 400, '请配置有效的配音音色')
   check(typeof edits === 'boolean', 400, '无效参考图设置')
+  check(Array.isArray(maskModels) && maskModels.length <= 80 &&
+    maskModels.every(id => provider === 'compatible' && edits && selected.image?.includes(id)),
+    400, '蒙版重绘仅支持启用参考图编辑的兼容图片模型')
   check(Array.isArray(visionModels) && visionModels.length <= 80 &&
     visionModels.every(id => selected.text?.includes(id)), 400, '图片理解仅支持已配置的剧本模型')
   return {
     ...route, name, models: selected, voices: selected.speech ? [...new Set(voices)] : [],
     visionModels: [...new Set(visionModels)],
+    maskModels: [...new Set(maskModels)],
     edits: provider === 'compatible' ? edits : provider === 'ark',
   }
 }
 
 function profileOf(row) {
-  return { visionModels: [], ...JSON.parse(row.config), id: row.id, version: row.version, enabled: !!row.enabled }
+  return { visionModels: [], maskModels: [], ...JSON.parse(row.config), id: row.id, version: row.version, enabled: !!row.enabled }
 }
 
 function ownedProfile(store, userId, id) {

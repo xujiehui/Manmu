@@ -7,6 +7,8 @@
     ".": "./index.js",
     "./script": "./libraryLogic.mjs",
     "./review": "./review.mjs",
+    "./character": "./character.mjs",
+    "./post": "./post.mjs",
     "./canvas": "./canvas.mjs",
     "./agent": "./agent.mjs",
     "./audio": "./audio.mjs"

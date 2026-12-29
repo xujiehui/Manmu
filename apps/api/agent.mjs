@@ -6,6 +6,7 @@ import { resolveProfile } from './models.mjs'
 import { checkCanvas, editRoles, readProject } from './projects.mjs'
 import { validId } from './production.mjs'
 import { check } from './store.mjs'
+import { captureSnapshot } from './snapshots.mjs'
 
 function ownedSession(store, userId, id) {
   const session = store.get('SELECT * FROM agentSessions WHERE id=? AND userId=?', id, userId)
@@ -19,9 +20,9 @@ function history(store, sessionId) {
       j.status,j.createdAt,j.error,j.source,j.model,j.cost
     FROM agentTurns t JOIN jobs j ON j.id=t.id WHERE t.sessionId=? ORDER BY t.rowid`, sessionId)
   return rows.map(({ request, state, status, answer, ...row }) => {
-    const { message, nodeIds, imageIds } = JSON.parse(request)
+    const { message, nodeIds, imageIds, episodeId, adviceOnly } = JSON.parse(request)
     const { signatures, ...details } = JSON.parse(answer || '{}')
-    return { ...row, status: state || status, message, references: nodeIds, images: imageIds,
+    return { ...row, status: state || status, message, references: nodeIds, images: imageIds, episodeId, adviceOnly,
       reply: '', nodeIds: [], changes: [], generate: [], ...details }
   })
 }
@@ -34,12 +35,14 @@ function staleDrafts(store, sessionId, revision) {
 // The queue never writes a model-generated project. It stores a private, validated proposal.
 export function finishAgent(store, job, text, art) {
   const { project } = ownedSession(store, job.userId, job.agentSession)
-  const turn = store.get('SELECT revision FROM agentTurns WHERE id=?', job.id)
+  const turn = store.get('SELECT revision,request FROM agentTurns WHERE id=?', job.id)
   let state = 'stale', answer = null, draft = null
   if (turn.revision === project.revision) {
     let plan
     try {
       plan = planAgent({ project: project.data, text })
+      if (JSON.parse(turn.request).adviceOnly && (plan.changes.length || plan.generate.length))
+        throw Error('只读任务不允许修改画布或发起生成')
       checkCanvas(store, project.id, art, plan.canvas)
     } catch {
       throw Error('模型未返回可执行的画布操作，请调整指令后重试')
@@ -102,11 +105,12 @@ export function agentRoutes(api, store, { reserve, tick, art }) {
   api.post('/agent/sessions/:id/messages', (req, res) => {
     const userId = req.user.id
     const { project, session } = ownedSession(store, userId, req.params.id)
-    const { id, message, revision, nodeIds = [], imageIds = [], source, model,
+    const { id, message, revision, nodeIds = [], imageIds = [], episodeId, adviceOnly, source, model,
       profileId = 'openai', profileVersion = null } = req.body || {}
     check(validId(id) && typeof message === 'string' && message.trim() && message.length <= 4000, 400, '请输入 1 至 4000 字的指令')
     check(['personal','platform'].includes(source) && validId(profileId), 400, '请选择对话服务')
-    const request = JSON.stringify({ message, nodeIds, imageIds, source, model, profileId, profileVersion })
+    check(adviceOnly === undefined || typeof adviceOnly === 'boolean', 400, '无效的任务类型')
+    const request = JSON.stringify({ message, nodeIds, imageIds, episodeId, adviceOnly, source, model, profileId, profileVersion })
     const existing = get('SELECT * FROM agentTurns WHERE id=?', id)
     if (existing) {
       check(existing.sessionId === session.id && existing.request === request && existing.revision === revision,
@@ -115,6 +119,7 @@ export function agentRoutes(api, store, { reserve, tick, art }) {
     }
     check(!get('SELECT id FROM jobs WHERE id=?', id), 409, '任务编号重复')
     check(revision === project.revision, 409, '画布已更新，请刷新后重试')
+    check(episodeId === undefined || project.data.episodes.some(ep => ep.id === episodeId), 400, '引用的分集不存在')
     staleDrafts(store, session.id, revision)
     const turns = history(store, session.id)
     check(!turns.some(t => ['queued','running','ready','pending'].includes(t.status)), 409, '请先完成上一轮对话')
@@ -139,7 +144,12 @@ export function agentRoutes(api, store, { reserve, tick, art }) {
       check(nodes[k].kind === 'image' && url, 400, '请附加已有图片的节点')
       return url
     })
-    const prompt = agentPrompt({ project: project.data, message, nodeIds, imageIds,
+    const platform = episodeId && {
+      openai: !!store.env.OPENAI_API_KEY, gemini: !!store.env.GEMINI_API_KEY,
+      committed: job.cost + get(`SELECT coalesce(sum(cost),0) total FROM jobs WHERE projectId=?
+        AND status IN ('queued','running','success')`, project.id).total,
+    }
+    const prompt = agentPrompt({ project: project.data, message, nodeIds, imageIds, episodeId, platform, adviceOnly,
       history: turns.filter(t => t.status === 'applied').slice(-8) })
     const now = Date.now()
     atomic(() => {
@@ -175,6 +185,7 @@ export function agentRoutes(api, store, { reserve, tick, art }) {
             checkCanvas(store, project.id, art, canvas)
             const data = JSON.stringify({ ...project.data, canvas })
             check(Buffer.byteLength(data) < 8 * 1024 * 1024 - 1024, 413, '项目数据过大')
+            captureSnapshot(store, project)
             const result = run('UPDATE projects SET data=?,revision=revision+1,updatedAt=? WHERE id=? AND revision=?',
               data, Date.now(), project.id, turn.revision)
             check(result.changes, 409, '画布已更新')

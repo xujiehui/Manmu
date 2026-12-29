@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import converter from '@ffmpeg-installer/ffmpeg'
 import probe from '@ffprobe-installer/ffprobe'
+import { duckGain } from '@manmu/core/post'
 
 const run = promisify(execFile)
 const binary = pkg => pkg.path.replace(/app\.asar([/\\])/, 'app.asar.unpacked$1')
@@ -41,4 +42,31 @@ export const volume = (value, fallback) => Math.min(1, Math.max(0, Number.isFini
 export function speechFilter({ speech, shot }) {
   return 'atrim=start=' + speech.from + ':end=' + speech.to +
     ',asetpts=PTS-STARTPTS,aresample=48000,volume=' + volume(shot.volume, 1)
+}
+
+export function musicFilter(episode, items, fps) {
+  let filter = 'aresample=48000,aformat=channel_layouts=stereo,volume=' + volume(episode.musicVolume, 0.2)
+  if (episode.musicDuck !== true) return filter
+  const windows = []
+  let frames = 0
+  for (const item of items) {
+    // Video clips meet at rounded frame boundaries, stems at exact edit times.
+    const start = fps ? frames / fps : item.start / 1000
+    frames += item.frames
+    if (!item.speech || !volume(item.shot.volume, 1)) continue
+    const end = Math.min(fps ? frames / fps : item.end / 1000,
+      start + (item.speech.to - item.speech.from))
+    const previous = windows.at(-1)
+    if (previous && previous.end >= start) previous.end = end
+    else windows.push({ start, end })
+  }
+  if (!windows.length) return filter
+  filter += ',asetpts=N/SR/TB,asetnsamples=n=480:p=0'
+  // Bound expression depth on long episodes; each frame belongs to at most one interval.
+  for (let i = 0; i < windows.length; i += 30) {
+    const active = windows.slice(i, i + 30).map(({ start, end }) =>
+      'gte(t,' + start.toFixed(6) + ')*lt(t,' + end.toFixed(6) + ')').join('+')
+    filter += ",volume=" + duckGain + ":enable='" + active + "'"
+  }
+  return filter
 }

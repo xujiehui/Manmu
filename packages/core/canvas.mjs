@@ -1,6 +1,8 @@
 export const canvasJobTypes = { copy: 'text', image: 'image', video: 'video' }
 export const emptyCanvas = () => ({ version: 1, nodes: {}, edges: {} })
 export const currentResult = node => node?.results?.find(result => result.id === node.current) ?? null
+export const supportsLastFrame = (provider, model) =>
+  provider === 'ark' && /^doubao-seedance-2-0(?:-|$)/.test(model)
 
 const validId = id => typeof id === 'string' && /^[\w-]{1,100}$/.test(id) && !Object.hasOwn(Object.prototype, id)
 const isRecord = value => value && typeof value === 'object' && !Array.isArray(value)
@@ -35,13 +37,15 @@ function validateResult(kind, result, seen) {
 }
 
 function validateNode(id, node) {
-  check(onlyKeys(node, ['id', 'kind', 'x', 'y', 'title', 'prompt', 'ratio', 'duration', 'results', 'current']) &&
+  check(onlyKeys(node, ['id', 'kind', 'x', 'y', 'title', 'prompt', 'ratio', 'duration', 'twoFrames', 'results', 'current']) &&
     validId(id) && node.id === id && typeof node.kind === 'string' &&
     (node.kind === 'text' || Object.hasOwn(canvasJobTypes, node.kind)),
     '画布节点编号或类型无效')
   check(position(node.x) && position(node.y), '画布节点位置超出范围')
   check(bounded(node.title, 120) && bounded(node.prompt, 100000), '画布标题或正文过长')
   if (node.ratio != null) check(['1:1', '9:16', '16:9'].includes(node.ratio), '画布比例无效')
+  if (node.twoFrames !== undefined)
+    check(node.kind === 'video' && typeof node.twoFrames === 'boolean', '画布首尾帧模式无效')
   if (node.duration != null) {
     check(Number.isFinite(node.duration) && node.duration >= 0.5 && node.duration <= 300, '画布视频时长无效')
   }
@@ -66,7 +70,10 @@ function graphError(nodes, edges) {
     if (from === 'image') {
       if (to === 'copy') return '文案节点仅接受文本'
       dest.images++
-      if (to === 'video' && dest.images > 1) return '视频最多连接 1 张首帧图'
+      if (to === 'video' && dest.images > 1) {
+        if (!nodes[target].twoFrames) return '视频最多连接 1 张首帧图'
+        if (dest.images > 2) return '首尾帧模式最多连接 2 张图片'
+      }
       if (dest.images > 5) return '图片最多连接 5 张参考图'
     }
     dest.inputs++
@@ -137,6 +144,10 @@ function compile(nodes, node, incoming) {
   const media = node.kind === 'image' || node.kind === 'video'
   if (media && node.ratio) input.ratio = node.ratio
   if (node.kind === 'video' && node.duration) input.duration = node.duration
+  if (node.twoFrames) {
+    if (images.length === 2) input.lastFrame = images[1]
+    else error ||= '请连接首帧和尾帧两张图片'
+  }
   if (!prompt) error ||= '请填写提示词或连接文本'
   if (prompt.length > (media ? 16000 : 100000)) error ||= '合并后的提示词过长，请缩短输入'
   const signature = fingerprint([node.kind, prompt, input.ratio, input.duration, selections])

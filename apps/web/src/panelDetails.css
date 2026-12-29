@@ -146,6 +146,9 @@
 .exportQuality .flex {
   min-width: 88px;
 }
+.exportQuality .row + .row {
+  margin-top: 12px;
+}
 .exportFlow .check {
   min-height: 36px;
   color: var(--text);

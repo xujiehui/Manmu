@@ -23,7 +23,9 @@ const CanvasItem = memo(function CanvasItem({ data, isConnectable }) {
       {node.kind !== 'text' && <Handle position={Position.Left} type="target" isConnectable={isConnectable} />}
       <header>
         <Glyph size={17} />
-        <strong>{node.title || name}</strong>
+        <strong title={data.group ? data.group.name + ' · ' + data.group.note : node.title}>
+          {data.group && data.group.name + ' / '}{node.title || name}
+        </strong>
         {isConnectable && <Icon icon={Ellipsis} name="节点操作" className="nodrag"
           onClick={e => { e.stopPropagation(); menu(e, node.id) }} />}
       </header>

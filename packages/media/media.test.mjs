@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { createCanvas } from '@napi-rs/canvas'
 import { render } from './render.mjs'
 import { generate } from './providers.mjs'
-import { inspectMedia } from './media-process.mjs'
+import { ffmpeg, inspectMedia } from './media-process.mjs'
 import { preflight } from './preflight.mjs'
 import { reviewSnapshot } from '@manmu/core/review'
 
@@ -43,6 +43,44 @@ test('MP4 produces aligned H.264 and AAC tracks with captions and credits', asyn
   const episode = { shots: [{ duration: 2, video: 'take.mp4', trim: 0.5 }] }
   const result = await render({ ...env, episode, payload })
   assert.ok(Math.abs(+(await inspectMedia(result.path)).streams[0].duration - 2) < 0.045)
+})
+
+test('camera keyframes move from the left half of a still to the right half in MP4', async t => {
+  const env = await fixture(t)
+  const canvas = createCanvas(320, 320)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = 'red'
+  ctx.fillRect(0, 0, 160, 320)
+  ctx.fillStyle = 'blue'
+  ctx.fillRect(160, 0, 160, 320)
+  await writeFile(env.resolveFile('test.png'), await canvas.encode('png'))
+  const episode = { shots: [{ duration: 1, image: 'test.png', motion: '关键帧',
+    camera: [{ zoom: 2, x: 0, y: 0.5 }, { zoom: 2, x: 1, y: 0.5 }] }] }
+  const { path } = await render({ ...env, episode, payload: { format: 'mp4', height: 540, fps: 24 } })
+  const out = env.resolveFile('frames.rgb')
+  await ffmpeg(['-i', path, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', out])
+  const frames = await readFile(out)
+  assert.equal(frames.length, 24 * 3)
+  assert.ok(frames[0] > 220 && frames[2] < 35)
+  assert.ok(frames.at(-1) > 220 && frames.at(-3) < 35)
+})
+
+test('MP4 adds an embedded cover without extending video, with captions and ducked audio', async t => {
+  const env = await fixture(t)
+  const payload = { format: 'mp4', height: 540, fps: 25, bitrate: 3, coverShotId: 'shot-2' }
+  await writeFile(env.resolveFile('audio.pcm'), Buffer.alloc(48000 * 2))
+  await ffmpeg(['-f', 's16le', '-ac', '2', '-ar', '48000', '-i', env.resolveFile('audio.pcm'), env.resolveFile('audio.wav')])
+  Object.assign(env.episode, { music: 'audio.wav', captionStyle: 'boxed', musicDuck: true })
+  env.episode.shots[0].audio = 'audio.wav'
+  const { path } = await render({ ...env, payload })
+  const { streams } = await inspectMedia(path)
+  assert.deepEqual(streams.map(stream => stream.codec_name), ['h264', 'aac', 'mjpeg'])
+  assert.equal(streams[0].width, 540)
+  assert.equal(streams[0].height, 960)
+  assert.ok(Math.abs(+streams[0].duration - 1.6) < 0.045)
+  assert.ok((await readFile(path)).includes('covr'))
+  payload.coverShotId = 'unrelated'
+  await assert.rejects(render({ ...env, payload }), /封面镜头不在本集/)
 })
 
 test('SRT uses cumulative timecodes, ZIP includes shots and credits, MP4 checks missing artwork', async t => {

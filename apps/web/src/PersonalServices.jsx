@@ -42,6 +42,7 @@ function Editor({ profile, close, busy, submit, save, initialCatalog }) {
   const [name, setName] = useState(profile.name || providerNames[provider])
   const [edits, setEdits] = useState(profile.edits ?? false)
   const [vision, setVision] = useState(profile.visionModels || [])
+  const [masks, setMasks] = useState(profile.maskModels || [])
   const [fields, update] = useState(() => profile.id ? {
     ...Object.fromEntries(Object.entries(profile.models).map(([kind, ids]) => [kind, ids.join(', ')])),
     voices: profile.voices.join(', '),
@@ -60,6 +61,7 @@ function Editor({ profile, close, busy, submit, save, initialCatalog }) {
     update(presets[next])
     setEdits(false)
     setVision([])
+    setMasks([])
   }
   const load = () => submit(async () => {
     show(await test(key
@@ -71,6 +73,7 @@ function Editor({ profile, close, busy, submit, save, initialCatalog }) {
     save({
       name: name.trim(), provider, models, version: profile.version, edits,
       visionModels: (models.text || []).filter(id => vision.includes(id)),
+      maskModels: custom && edits ? models.image.filter(id => masks.includes(id)) : [],
       voices: models.speech?.length ? split(fields.voices || '') : [],
       baseUrl: custom ? baseUrl.trim() : undefined,
       key: key.trim() || undefined,
@@ -161,6 +164,12 @@ function Editor({ profile, close, busy, submit, save, initialCatalog }) {
             支持参考图编辑（images/edits）
           </label>
         )}
+        {custom && edits && models.image.map(id =>
+          <label key={id} className="mg-edits">
+            <input type="checkbox" checked={masks.includes(id)}
+              onChange={e => setMasks(e.target.checked ? [...masks, id] : masks.filter(v => v !== id))} />
+            <span style={{ overflowWrap: 'anywhere' }}>支持蒙版重绘 · {id}</span>
+          </label>)}
         {models.speech?.length > 0 && (
           <label>
             {speechOnly ? '豆包 2.0 音色 ID' : '音色 ID'}

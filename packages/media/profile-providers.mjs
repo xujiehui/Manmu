@@ -58,7 +58,7 @@ async function image(request, options) {
     const size = ratio === '16:9' ? '1536x864' : ratio === '1:1' ? '1024x1024' : '864x1536'
     const fields = { model, prompt, size }
     response = references.length
-      ? await request('images/edits', editForm(fields, references))
+      ? await request('images/edits', editForm(fields, references, options.mask))
       : await request('images/generations', fields)
   }
   const data = (await readJSON(response, 48))?.data?.[0]
@@ -78,6 +78,7 @@ async function video(request, options) {
     const content = [{ type: 'text', text: prompt }]
     if (references.length) {
       content.push({ type: 'image_url', image_url: { url: dataUrl(references[0]) }, role: 'first_frame' })
+      if (references[1]) content.push({ type: 'image_url', image_url: { url: dataUrl(references[1]) }, role: 'last_frame' })
     }
     const max = /seedance-2-[56]-/.test(model) ? 30 : 15
     const duration = Math.min(max, Math.max(4, Math.ceil(Number(payload.duration) || 4)))

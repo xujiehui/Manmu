@@ -141,13 +141,15 @@
   outline: 3px solid var(--mint);
   outline-offset: 4px;
 }
-@container (max-width: 490px) {
+@container (max-width: 590px) {
   .cn-caption small, .cn-caption svg { display: none; }
   .cn-caption { padding: 0 7px; font-size: 12px; }
   .cn-import .btn { padding: 0 6px; font-size: 12px; }
 }
-@container (max-width: 340px) {
+@container (max-width: 455px) {
   .cn-caption { display: none; }
+  .cn-import { max-width:calc(100% - 16px); flex-wrap:wrap; justify-content:flex-end }
+  .cn-import .ico { width:28px }
 }
 .cn-tools { bottom: 24px; left: 50%; transform: translateX(-50%); }
 .cn-zoom { bottom: 24px; right: 16px; }
@@ -155,6 +157,22 @@
 .cn-tools i, .cn-zoom i { height: 20px; width: 1px; margin: 0 3px; background: var(--line); }
 .cn-zoom button:not(.ico) { width: 45px; font-size: 12px; }
 .cn-stage .ico { height: 32px; width: 32px; }
+.cn-link-bar, .cn-link-bar > div, .cn-link-bar label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cn-link-bar { justify-content: space-between; }
+.cn-link-bar .selector { max-width: 100%; }
+.cn-link-list { max-height: 47dvh; overflow: auto; }
+.cn-link-row { padding: 11px 8px 11px 0; border-top: 1px solid var(--line); }
+.cn-link-row p { margin: 5px 0 0; color: var(--muted); overflow-wrap: anywhere; white-space: pre-wrap; }
+.cn-link-diff { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 8px; }
+.cn-link-diff :is(img, video) { width: 100%; object-fit: contain; height: 160px; background: var(--deep); display: block; }
+@container (max-width: 455px) {
+  .cn-stage .cn-import .ico { width: 28px; }
+}
 .cn-menu { flex-direction: column; width: 166px; }
 .cn-menu button {
   width: 100%;

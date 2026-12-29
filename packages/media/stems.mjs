@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import archiver from 'archiver'
-import { ffmpeg, speechFilter, volume } from './media-process.mjs'
+import { ffmpeg, musicFilter, speechFilter, volume } from './media-process.mjs'
 
 const tracks = ['dialogue', 'narration', 'music', 'mix']
 const samplesPerMs = 48
@@ -30,12 +30,12 @@ async function placeSpeech(item, folder, resolveFile, signal) {
   }), { signal })
 }
 
-async function mixTracks(folder, episode, durationMs, signal, resolveFile) {
+async function mixTracks(folder, episode, items, durationMs, signal, resolveFile) {
   const inputs = [...pcm, '-i', 'dialogue.pcm', ...pcm, '-i', 'narration.pcm']
   let music = 'anullsrc=r=48000:cl=stereo'
   if (episode.music) {
     inputs.push('-stream_loop', '-1', '-i', resolveFile(episode.music))
-    music = '[2:a:0]aresample=48000,aformat=channel_layouts=stereo,volume=' + volume(episode.musicVolume, 0.2)
+    music = '[2:a:0]' + musicFilter(episode, items)
   }
   const filter = [
     '[0:a]asplit[dialogue][d]',
@@ -64,13 +64,14 @@ export async function renderStems({ project, episode, items, resolveFile, path, 
       await placeSpeech(item, folder, resolveFile, signal)
       onProgress(Math.floor(65 * (index + 1) / voices.length))
     }
-    await mixTracks(folder, episode, durationMs, signal, resolveFile)
+    await mixTracks(folder, episode, items, durationMs, signal, resolveFile)
     onProgress(80)
     const manifest = {
       project: project.name, episode: episode.name, durationMs,
       sampleRate: 48000, channels: 2, bitDepth: 16, attribution: project.attribution || '',
       files: Object.fromEntries(tracks.map(track => [track, track + '.wav'])),
-      music: episode.music ? { name: episode.musicName || '', volume: volume(episode.musicVolume, 0.2), loop: true } : null,
+      music: episode.music ? { name: episode.musicName || '', volume: volume(episode.musicVolume, 0.2),
+        loop: true, duck: episode.musicDuck === true } : null,
       shots: items.map(({ n, start, end, shot, speech, text }) => ({
         n, id: shot.id, startMs: start, endMs: end, speaker: shot.speaker || '旁白', text,
         track: speech ? trackName(shot) : null, volume: volume(shot.volume, 1),

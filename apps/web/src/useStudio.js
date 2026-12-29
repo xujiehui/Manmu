@@ -35,8 +35,8 @@ export function useStudio() {
   const episode = project?.episodes.find((e) => e.id === pos.episodeId) || project?.episodes[0]
   const shot = episode?.shots.find((s) => s.id === pos.shotId) || episode?.shots[0]
   const readOnly = !['owner', 'editor'].includes(record?.role)
-  const go = (page, shotId = shot?.id, episodeId = episode?.id) => {
-    navigate({ page, shotId, episodeId })
+  const go = (page, shotId = shot?.id, episodeId = episode?.id, boardTab) => {
+    navigate({ page, shotId, episodeId, boardTab })
     close()
   }
   function useRecord(next, location = {}) {
@@ -50,7 +50,7 @@ export function useStudio() {
     setLocks([])
     setJobs([])
     statusTo('已保存')
-    navigate({ page: 'board', ...location })
+    navigate({ page: 'overview', ...location })
     close()
   }
   useEffect(() => {
@@ -278,7 +278,7 @@ export function useStudio() {
   async function create(data, copyFrom) {
     if (!db.conflict) await flush()
     const next = await api('/projects', 'POST', { data, copyFrom })
-    useRecord(next, { page: copyFrom || data.episodes[0].shots.length ? 'board' : 'script' })
+    useRecord(next, { page: copyFrom || data.episodes[0].shots.length ? 'overview' : 'script' })
   }
   const upload = async (file) => (await api('/projects/' + record.id + '/files', 'POST', file)).url
   const waiters = useRef(new Map()).current
@@ -447,6 +447,12 @@ export function useStudio() {
     shot,
     readOnly,
     page: pos.page,
+    boardTab: pos.boardTab,
+    restoreSnapshot: (saved) => {
+      if (db.record.id !== saved.id) return
+      useRecord(saved, { page: 'overview', episodeId: episode.id })
+      notify('快照已恢复，恢复前的内容已自动备份')
+    },
     go,
     canvasFocus,
     locateNode: id => {
@@ -462,6 +468,11 @@ export function useStudio() {
     status,
     flush,
     patch,
+    patchStep: updates => {
+      db.burst = 0
+      patch(updates)
+      db.burst = 0
+    },
     editCanvas: (canvas, typing = false) => {
       if (db.record.id !== record.id || !['owner', 'editor'].includes(db.record.role)) return
       if (!typing) db.burst = 0

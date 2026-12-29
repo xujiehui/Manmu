@@ -28,6 +28,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { pad, stamp, uid } from './data'
+import { cameraAt, cameraPath, captionStyle, captionStyles, duckGain, paintCaption, videoSize } from '@manmu/core/post'
 import {
   audioBounds,
   audioOverflows,
@@ -107,17 +108,39 @@ function Volume({ label, value, onChange }) {
 }
 
 function motionStyle(shot, progress) {
-  if (shot.video) return {}
-  const zoom = shot.motion === '推近' ? progress : shot.motion === '拉远' ? 1 - progress : 0
-  const pan = shot.motion === '左移' ? 1 : shot.motion === '右移' ? -1 : 0
-  return {
-    transform:
-      'translateX(' + pan * (progress - 0.5) * 14 + '%) scale(' + (1 + (pan ? 1 : zoom) * 0.14) + ')',
+  const path = cameraPath(shot)
+  if (!path) return {}
+  const { zoom, x, y } = cameraAt(path, progress)
+  const shift = focus => (0.5 - focus) * (zoom - 1) * 100 + '%'
+  return { transform: 'translate(' + shift(x) + ', ' + shift(y) + ') scale(' + zoom + ')' }
+}
+
+function CameraControls({ shot, update, jump }) {
+  const [index, setIndex] = useState(0)
+  const path = cameraPath(shot)
+  function change(key, value) {
+    jump(index)
+    update({ camera: path.map((p, i) => i === index ? { ...p, [key]: value / 100 } : p) })
   }
+  return <div className="tl-camera">
+    <div className="tl-pair">
+      {['起始帧', '结束帧'].map((label, i) => <button type="button" key={label} aria-pressed={index === i}
+        onClick={() => { setIndex(i); jump(i) }}>{label}</button>)}
+    </div>
+    {Object.entries({ zoom: '缩放', x: '水平', y: '垂直' }).map(([key, label]) => {
+      const value = Math.round(path[index][key] * 100)
+      return <label className="tl-volume" key={key}>
+        <span>{label}</span>
+        <input type="range" aria-label={'关键帧' + label} min={key === 'zoom' ? 100 : 0}
+          max={key === 'zoom' ? 300 : 100} value={value} onChange={e => change(key, +e.target.value)} />
+        <span>{value}%</span>
+      </label>
+    })}
+  </div>
 }
 
 // A single playhead drives all tracks. Seek on user input, otherwise let media play naturally.
-function SyncedMedia({ video, url, cursor, playing, muted, volume = 1, loop, onBlocked }) {
+function SyncedMedia({ video, url, cursor, playing, muted, volume = 1, loop, onBlocked, onDuration }) {
   const ref = useRef(null)
   const sync = () => {
     const el = ref.current
@@ -148,9 +171,29 @@ function SyncedMedia({ video, url, cursor, playing, muted, volume = 1, loop, onB
       preload="auto"
       loop={loop}
       playsInline
-      onLoadedMetadata={sync}
+      onLoadedMetadata={e => {
+        onDuration?.(e.currentTarget.duration)
+        sync()
+      }}
     />
   )
+}
+
+function Caption({ ratio, text, style }) {
+  const ref = useRef(null)
+  const [warning, warn] = useState('')
+  useEffect(() => {
+    try {
+      paintCaption(ref.current.getContext('2d'), text, style)
+      warn('')
+    } catch (err) {
+      warn(err.message)
+    }
+  }, [ratio, text, style])
+  return <>
+    <canvas className="tl-sub" {...videoSize(ratio)} ref={ref} aria-label={text}>{text}</canvas>
+    {warning && <span className="tl-sub-warning" role="alert">{warning}</span>}
+  </>
 }
 
 function Director({ studio, item, time, seek, playing, toggle, muted, mute, loop, repeat, total, preview,
@@ -159,12 +202,36 @@ function Director({ studio, item, time, seek, playing, toggle, muted, mute, loop
   const { shot, index, start, end } = item
   const local = clamp(time - start, 0, shot.duration)
   const opacity = shot.transition === '淡入淡出' ? Math.min(1, local / 0.3, (end - time) / 0.3) : 1
-  const range = audioBounds(shot)
+  const [voice, setVoice] = useState(null)
+  const range = audioBounds(shot, voice?.url === shot.audio ? voice?.duration : undefined)
+  const duck = episode.musicDuck === true && shot.audio && (shot.volume ?? 1) > 0 && local < range.duration
   const [w, h] = project.ratio.split(':').map(Number)
   const media = { playing, muted, onBlocked: () => playing && toggle() }
   const [captions, setCaptions] = useState(true)
+  const [noVoice, setNoVoice] = useState(false)
+  useEffect(() => {
+    if (!studio.rehearsalVoice || !playing || muted || shot.audio || !shot.dialogue?.trim()) return
+    const speech = window.speechSynthesis
+    const speak = () => {
+      const voice = speech.getVoices().find(v => v.localService && /^(zh|cmn)/i.test(v.lang))
+      setNoVoice(!voice)
+      if (!voice) return
+      speech.removeEventListener('voiceschanged', speak)
+      const line = new SpeechSynthesisUtterance(shot.dialogue)
+      line.voice = voice
+      line.rate = shot.speed || 1
+      speech.speak(line)
+    }
+    speech.addEventListener('voiceschanged', speak)
+    speak()
+    return () => {
+      speech.removeEventListener('voiceschanged', speak)
+      speech.cancel()
+    }
+  }, [playing, muted, studio.rehearsalVoice, shot.id, shot.audio, shot.dialogue, shot.speed])
   return (
     <div className="tl-director">
+      {studio.rehearsalVoice && noVoice && <small className="warn">未找到本机中文试读音色</small>}
       <div className="tl-screen">
         <div
           className="tl-frame"
@@ -189,7 +256,7 @@ function Director({ studio, item, time, seek, playing, toggle, muted, mute, loop
               </div>
             )}
           </div>
-          {captions && shot.dialogue && <div className="tl-sub">{shot.dialogue}</div>}
+          {captions && shot.dialogue && <Caption ratio={project.ratio} text={shot.dialogue} style={episode.captionStyle} />}
           {shot.audio && (
             <SyncedMedia
               {...media}
@@ -197,6 +264,7 @@ function Director({ studio, item, time, seek, playing, toggle, muted, mute, loop
               cursor={range.from + local}
               playing={playing && local < range.duration}
               url={shot.audio}
+              onDuration={duration => setVoice({ url: shot.audio, duration })}
               volume={shot.volume ?? 1}
             />
           )}
@@ -205,7 +273,7 @@ function Director({ studio, item, time, seek, playing, toggle, muted, mute, loop
               {...media}
               cursor={time}
               url={episode.music}
-              volume={episode.musicVolume ?? 0.2}
+              volume={(episode.musicVolume ?? 0.2) * (duck ? duckGain : 1)}
               loop
             />
           )}
@@ -298,7 +366,7 @@ function VoiceControls({ shot, update, length, issue }) {
   )
 }
 
-function ShotControls({ studio, item, locked, upload, loading, audioLength, issue }) {
+function ShotControls({ studio, item, locked, upload, loading, audioLength, issue, jump }) {
   const { change, episode, patchEpisode, readOnly, go } = studio
   const { shot, index } = item
   const update = (fields) => !locked && change(shot.id, fields)
@@ -335,13 +403,14 @@ function ShotControls({ studio, item, locked, upload, loading, audioLength, issu
             <label>
               运镜
               <select value={shot.motion} onChange={(e) => update({ motion: e.target.value })}>
-                {['固定', '推近', '拉远', '左移', '右移'].map((value) => (
+                {['固定', '推近', '拉远', '左移', '右移', '关键帧'].map((value) => (
                   <option key={value}>{value}</option>
                 ))}
               </select>
             </label>
           )}
         </div>
+        {!shot.video && shot.motion === '关键帧' && <CameraControls {...{shot, update, jump}} />}
         <label>
           转场
           <select value={shot.transition || '无'} onChange={(e) => update({ transition: e.target.value })}>
@@ -361,6 +430,14 @@ function ShotControls({ studio, item, locked, upload, loading, audioLength, issu
         {shot.audio && (
           <VoiceControls key={shot.audio} shot={shot} update={update} length={audioLength} issue={issue} />
         )}
+      </fieldset>
+      <fieldset disabled={readOnly}>
+        <label>
+          本集字幕样式
+          <select value={captionStyle(episode.captionStyle)} onChange={e => patchEpisode({ captionStyle: e.target.value })}>
+            {Object.entries(captionStyles).map(([style, name]) => <option key={style} value={style}>{name}</option>)}
+          </select>
+        </label>
       </fieldset>
       <div className="tl-head">
         <Music2 size={16} /> 背景音乐
@@ -385,6 +462,11 @@ function ShotControls({ studio, item, locked, upload, loading, audioLength, issu
             value={episode.musicVolume ?? 0.2}
             onChange={(musicVolume) => patchEpisode({ musicVolume })}
           />
+          <label className="tl-duck">
+            <input type="checkbox" checked={episode.musicDuck === true}
+              onChange={e => patchEpisode({ musicDuck: e.target.checked })} />
+            配乐自动避让人声
+          </label>
         </fieldset>
       )}
     </div>
@@ -769,6 +851,7 @@ export default function Timeline({ studio, preview = false }) {
         {!preview && (
           <ShotControls
             {...{ studio, item, upload, loading, audioLength }}
+            jump={index => { setPlaying(false); seek(index ? item.end - 0.001 : item.start) }}
             locked={isLocked(item.shot)}
             issue={issues.get(active)}
           />

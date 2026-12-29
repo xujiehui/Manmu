@@ -56,6 +56,12 @@ export function openStore(env) {
       id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER DEFAULT 1,
       updatedAt INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS projectSnapshots (
+      id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects(id),
+      name TEXT NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL,
+      createdAt INTEGER NOT NULL, data TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS snapshotsByProject ON projectSnapshots(projectId,kind,createdAt);
     CREATE TABLE IF NOT EXISTS members (
       projectId TEXT REFERENCES projects(id), userId TEXT REFERENCES users(id),
       role TEXT NOT NULL, PRIMARY KEY(projectId, userId)

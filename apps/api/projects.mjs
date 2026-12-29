@@ -5,8 +5,10 @@ import { extname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { raw } from 'express'
 import { validateCanvas } from '@manmu/core/canvas'
+import { shotReferenceKey } from '@manmu/core/character'
 import { check } from './store.mjs'
 import { normalizeLegacy, resetApprovals, saveReviews } from './reviews.mjs'
+import { captureSnapshot, snapshotRoutes } from './snapshots.mjs'
 
 const mediaTypes = new Map(Object.entries({
   'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif',
@@ -35,6 +37,22 @@ export function readProject(store, userId, id, roles) {
   return decoded(row)
 }
 
+const linkId = value => typeof value === 'string' && !!value && !Object.hasOwn(Object.prototype, value)
+
+function checkScriptLinks(links) {
+  check(Array.isArray(links), 400, '剧本关联列表无效')
+  const ids = new Set(), shots = new Set()
+  for (const link of links) {
+    const row = link?.row
+    check(linkId(link?.id) && !ids.has(link.id) && linkId(link.shotId) && !shots.has(link.shotId) &&
+      (link.mode === 'rules' || link.mode === 'ai') && (link.paired === undefined || typeof link.paired === 'boolean') &&
+      ['scene', 'description', 'speaker', 'dialogue', 'framing', 'motion'].every(key => typeof row?.[key] === 'string') &&
+      Number.isFinite(row.duration) && row.duration > 0, 400, '剧本关联数据无效或重复')
+    ids.add(link.id)
+    shots.add(link.shotId)
+  }
+}
+
 function validData(data) {
   check(data && typeof data === 'object' && !Array.isArray(data), 400, '缺少项目内容')
   check(data.budget == null || (Number.isFinite(data.budget) && data.budget >= 0), 400, '项目预算无效')
@@ -49,10 +67,23 @@ function validData(data) {
   for (const ep of data.episodes) {
     check(typeof ep?.id === 'string' && ep.id && !episodes.has(ep.id) && Array.isArray(ep.shots), 400, '剧集结构无效')
     episodes.add(ep.id)
+    if (ep.scriptLinks !== undefined) checkScriptLinks(ep.scriptLinks)
     for (const shot of ep.shots) {
       check(typeof shot?.id === 'string' && shot.id && !Object.hasOwn(Object.prototype, shot.id) &&
         !shots.has(shot.id), 400, '镜头编号无效或重复')
       shots.add(shot.id)
+    }
+  }
+  if (data.shotLinks !== undefined) {
+    check(data.shotLinks && typeof data.shotLinks === 'object' && !Array.isArray(data.shotLinks),
+      400, '画布分镜关联表无效')
+    // Removed nodes or shots may still be restored through undo or a snapshot.
+    for (const [nodeId, link] of Object.entries(data.shotLinks)) {
+      const node = data.canvas?.nodes?.[nodeId]
+      check(linkId(nodeId) && linkId(link?.episodeId) && linkId(link.shotId) &&
+        ['description', 'image', 'video'].includes(link.field) && typeof link.base === 'string' &&
+        (!node || node.kind === (link.field === 'description' ? 'text' : link.field)),
+        400, '画布分镜关联数据无效')
     }
   }
 }
@@ -76,9 +107,9 @@ export function checkCanvas(store, projectId, art, canvas) {
 }
 
 // A duplicated project keeps its own file references even after memberships diverge.
-function duplicate(store, projectId, copyFrom, data) {
+function duplicate(store, projectId, copyFrom, source, body) {
   const replacements = new Map()
-  return data.replace(/\/api\/files\/([\da-f-]+\.[a-z0-9]+)/g, (url, old) => {
+  const remapped = body.replace(/\/api\/files\/([\da-f-]+\.[a-z0-9]+)/g, (url, old) => {
     if (replacements.has(old)) return replacements.get(old)
     check(store.get('SELECT 1 FROM files WHERE projectId=? AND filename=?', copyFrom, old), 404, '原项目素材缺失')
     const name = randomUUID() + extname(old)
@@ -87,6 +118,17 @@ function duplicate(store, projectId, copyFrom, data) {
     replacements.set(old, '/api/files/' + name)
     return replacements.get(old)
   })
+  if (!replacements.size || !Array.isArray(source.assets)) return remapped
+  const copy = JSON.parse(remapped)
+  // File IDs change on copy. Only rebase matching references, never clear a pre-existing stale warning.
+  for (const [i, episode] of source.episodes.entries()) {
+    for (const [j, shot] of episode.shots.entries()) {
+      if (!shot.imageReferenceKey || shot.imageReferenceKey !== shotReferenceKey(source, shot)) continue
+      const target = copy.episodes[i].shots[j]
+      target.imageReferenceKey = shotReferenceKey(copy, target)
+    }
+  }
+  return JSON.stringify(copy)
 }
 
 function findShots(data) {
@@ -96,6 +138,17 @@ function findShots(data) {
 export function projects(api, store, art) {
   const { get, run, all, atomic } = store
   const read = (req, roles) => readProject(store, req.user.id, req.params.id, roles)
+  function checkLocks(project, userId, data) {
+    const locks = all('SELECT * FROM locks WHERE projectId=? AND userId!=? AND expiresAt>?',
+      project.id, userId, Date.now())
+    if (!locks.length) return
+    const before = findShots(project.data)
+    const after = findShots(data)
+    for (const { shotId } of locks) {
+      check(isDeepStrictEqual(before.get(shotId), after.get(shotId)), 409, '其他人正在编辑此镜头')
+    }
+  }
+  snapshotRoutes(api, store, { read, validData, checkLocks, checkCanvas, assetResolver, art })
   // Persist inferred team rules before removing or demoting a legacy project's last contributor.
   function enableTeam(project) {
     run(`UPDATE projects SET data=?, revision=revision+1, updatedAt=?
@@ -118,7 +171,7 @@ export function projects(api, store, art) {
       run('INSERT INTO projects(id,data,updatedAt) VALUES(?,?,?)', id, body, Date.now())
       run("INSERT INTO members VALUES(?,?,'owner')", id, req.user.id)
       if (copyFrom) run('UPDATE projects SET data=? WHERE id=?',
-        duplicate(store, id, copyFrom, body), id)
+        duplicate(store, id, copyFrom, data, body), id)
     })
     res.json(readProject(store, req.user.id, id))
   })
@@ -138,22 +191,15 @@ export function projects(api, store, art) {
       const { reviews, ...prev } = project.data
       const { reviews: changed, ...next } = data
       check(isDeepStrictEqual(prev, next), 403, '审核者只能提交审核意见')
-    } else {
-      const locks = all('SELECT * FROM locks WHERE projectId=? AND userId!=? AND expiresAt>?',
-        project.id, req.user.id, Date.now())
-      if (locks.length) {
-        const before = findShots(project.data)
-        const after = findShots(data)
-        for (const {shotId} of locks) {
-          check(isDeepStrictEqual(before.get(shotId), after.get(shotId)), 409, '其他人正在编辑此镜头')
-        }
-      }
-    }
+    } else checkLocks(project, req.user.id, data)
     checkCanvas(store, project.id, art, data.canvas)
     saveReviews(project, data, req.user.username)
-    const result = run('UPDATE projects SET data=?, revision=revision+1, updatedAt=? WHERE id=? AND revision=?',
-      JSON.stringify(data), Date.now(), project.id, revision)
-    check(result.changes, 409, '保存冲突，请刷新项目')
+    atomic(() => {
+      captureSnapshot(store, project)
+      const result = run('UPDATE projects SET data=?, revision=revision+1, updatedAt=? WHERE id=? AND revision=?',
+        JSON.stringify(data), Date.now(), project.id, revision)
+      check(result.changes, 409, '保存冲突，请刷新项目')
+    })
     res.json(read(req))
   })
 

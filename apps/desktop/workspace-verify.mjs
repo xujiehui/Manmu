@@ -126,6 +126,7 @@ async function capture(page, name) {
 
 async function check(client, page, workspace, name) {
   await page.locator('.projectName').waitFor()
+  if (await page.locator('.ov-root').count()) await page.locator('.rail').getByText('分镜', { exact: true }).click()
   const { origin, host } = new URL(page.url())
   const source = page.locator('button.workspaceSource')
   await source.waitFor()

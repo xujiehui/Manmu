@@ -1,4 +1,5 @@
-import { voiceOptions } from './voices'
+import CharacterSheet, { Impact } from './CharacterSheet'
+import { inspectChange, promptDescription, referenceImages, updateAsset } from './character.mjs'
 import { useRoute, RouteSelect } from './Routes'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -36,13 +37,13 @@ import {
   splitEpisodes,
   parseScript,
   readBoard,
-  createShots,
   shotCast,
   versionHistory,
   assetVersions,
   assetUsage,
 } from '@manmu/core/script'
 import { pad } from './data'
+import ScriptSync from './ScriptSync.jsx'
 import './library.css'
 
 function Popup({ title, children, close, buttons, wide }) {
@@ -94,7 +95,7 @@ function Preview({ asset, full }) {
 }
 
 function Assets(t) {
-  const { capabilities, project, patch, notify, readOnly, upload, generate } = t
+  const { project, patch, notify, readOnly, upload, generate } = t
   const drawing = useRoute(t, 'image', project.id)
   const [filter, setFilter] = useState('全部')
   const [query, setQuery] = useState('')
@@ -178,7 +179,7 @@ function Assets(t) {
         const prompt = [
           project.style,
           asset.type + '设定图：' + asset.name,
-          asset.description,
+          promptDescription(asset),
           asset.type === '角色' ? '全身单人，清晰正面，背景简洁，无文字' : '无文字',
         ]
           .filter(Boolean)
@@ -188,7 +189,7 @@ function Assets(t) {
           type: 'image',
           route: drawing.value,
           label: '绘制 · ' + asset.name,
-          input: { prompt, ratio, reference: asset.url || undefined },
+          input: { prompt, ratio, reference: referenceImages([asset])[0], references: referenceImages([asset]) },
         })
         if (url) saveVersion(url, 'AI 绘制')
       }
@@ -377,6 +378,14 @@ function Assets(t) {
               </div>
             )}
             {editableImage && <RouteSelect {...drawing.props} disabled={locked} />}
+            {asset.type === '角色' ? <>
+              <button className="lib-primary" onClick={() => setDialog({ type: 'character', id: asset.id })}>
+                <UserRound />角色设定
+              </button>
+              <strong>{asset.name}</strong>
+              <p>{promptDescription(asset) || '暂无设定描述'}</p>
+              <small>配音音色 · {asset.voice || '默认音色'}</small>
+            </> : <>
             <label>
               名称
               <input
@@ -396,23 +405,7 @@ function Assets(t) {
                 onChange={(e) => change({ description: e.target.value })}
               />
             </label>
-            {asset.type === '角色' && (
-              <label>
-                配音音色
-                <select
-                  disabled={locked}
-                  value={asset.voice || ''}
-                  onChange={(e) => change({ voice: e.target.value })}
-                >
-                  <option value="">默认音色</option>
-                  {voiceOptions(capabilities, asset.voice).map(([v, label]) => (
-                    <option key={v} value={v}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            </>}
             {editableImage && versions.length > 0 && (
               <>
                 <hr />
@@ -450,6 +443,9 @@ function Assets(t) {
           </div>
         )}
       </div>
+      {dialog?.type === 'character' && asset?.id === dialog.id && (
+        <CharacterSheet key={asset.id} t={t} asset={asset} Popup={Popup} close={close} />
+      )}
       {dialog?.type === 'version' && (
         <Popup
           title={dialog.v.name}
@@ -459,7 +455,7 @@ function Assets(t) {
               className="lib-primary"
               disabled={locked || asset.url === dialog.v.url}
               onClick={() => {
-                change({ url: dialog.v.url, versions })
+                patch(updateAsset(t, asset, { url: dialog.v.url, versions }, asset.type === '角色' ? asset.name : ''))
                 close()
               }}
             >
@@ -470,6 +466,7 @@ function Assets(t) {
         >
           <img className="lib-detail" src={dialog.v.url} alt="参考图" />
           {dialog.v.description && <p>{dialog.v.description}</p>}
+          <Impact rows={inspectChange(project, asset, { ...asset, url: dialog.v.url })} />
         </Popup>
       )}
       {dialog?.type === 'create' && (
@@ -699,7 +696,7 @@ function Script(t) {
       })
       if (toBoard) {
         try {
-          setDialog({ type: 'board', rows: readBoard(text) })
+          setDialog({ type: 'board', rows: readBoard(text), episode, mode: 'ai' })
         } catch {
           notify('未返回有效分镜，可在任务记录中查看原文')
         }
@@ -727,19 +724,6 @@ function Script(t) {
     close()
     editor.current.scrollTop = 0
   }
-  const acceptBoard = () => {
-    const cast = shotCast(dialog.rows).filter((n) => !findRole(n))
-    const library = [...assets, ...cast.map((n) => newAsset(n))]
-    const shots = [...episode.shots, ...createShots(dialog.rows, library)]
-    patch({
-      assets: library,
-      episodes: project.episodes.map((ep) => (ep.id === episode.id ? { ...ep, shots } : ep)),
-    })
-    close()
-    go('board')
-    notify('已新增 ' + dialog.rows.length + ' 个镜头')
-  }
-
   return (
     <section className="manmu-library lib-script">
       <div className="lib-toolbar">
@@ -769,11 +753,11 @@ function Script(t) {
         </button>
         <button
           className="lib-primary"
-          disabled={!canUse || !board.length}
-          onClick={() => setDialog({ type: 'board', rows: board })}
+          disabled={!canEdit || (!board.length && !episode.scriptLinks?.length)}
+          onClick={() => setDialog({ type: 'board', rows: board, episode, mode: 'rules' })}
         >
           <Clapperboard />
-          转为分镜
+          {episode.shots.length ? '同步分镜' : '转为分镜'}
         </button>
       </div>
       <div className="lib-columns">
@@ -945,38 +929,7 @@ function Script(t) {
           </div>
         </Popup>
       )}
-      {dialog?.type === 'board' && (
-        <Popup
-          wide
-          title={'分镜预览 · ' + dialog.rows.length + ' 镜'}
-          close={close}
-          buttons={
-            <button
-              className="lib-primary"
-              disabled={!canEdit || dialog.rows.length > 300}
-              onClick={acceptBoard}
-            >
-              <Check />
-              {episode.shots.length ? '追加到本集' : '创建分镜'}
-            </button>
-          }
-        >
-          {dialog.rows.length > 300 && <p>本次超过 300 镜，请先拆分剧集。</p>}
-          {dialog.rows.slice(0, 300).map((row, i) => (
-            <div className="lib-result" key={i}>
-              <strong>
-                {pad(episode.shots.length + i + 1)}　{row.scene} · {row.framing} · {row.duration} 秒
-              </strong>
-              <span>{row.description}</span>
-              {row.dialogue && !row.description.includes(row.dialogue) && (
-                <span>
-                  {row.speaker}：{row.dialogue}
-                </span>
-              )}
-            </div>
-          ))}
-        </Popup>
-      )}
+      {dialog?.type === 'board' && <ScriptSync t={t} draft={dialog} close={close} Popup={Popup} />}
     </section>
   )
 }

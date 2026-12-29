@@ -1,23 +1,25 @@
 import { assetVersions } from '@manmu/core/script'
+import { boundAsset, pinAsset } from './character.mjs'
 
 const voice = (asset) => asset.voice || 'Tingting'
 const reference = (asset) => ({
   name: asset.name,
   url: asset.url || '',
   description: asset.description || '',
-  ...(asset.type === '角色' && { voice: voice(asset) }),
+  ...(asset.type === '角色' && { voice: voice(asset), character: pinAsset(asset).character }),
 })
 
 function inspect(asset, shot, speaking) {
   const bound = shot.assetIds?.includes(asset.id) || false
   const pinned = bound && !!shot.bindings?.[asset.id]
-  const active = reference(pinned ? { ...asset, ...shot.bindings[asset.id] } : asset)
+  const active = reference(pinned ? boundAsset(asset, shot) : asset)
   if (speaking && shot.voice) active.voice = shot.voice
   const baseline = reference(asset)
   const reasons = []
   if (!bound) reasons.push(asset.ambiguous ? '同名角色待选择' : asset.missing ? '没有角色设定' : '角色未绑定')
   if (active.url !== baseline.url) reasons.push(asset.type === '角色' ? '造型不同' : '参考图不同')
   if (active.name !== baseline.name || active.description !== baseline.description) reasons.push('设定不同')
+  if (JSON.stringify(active.character) !== JSON.stringify(baseline.character)) reasons.push('造型设定不同')
   if (active.voice !== baseline.voice) reasons.push('音色不同')
   // Dismissals apply only to this exact pair of versions and this line of dialogue.
   const signature = reasons.length
@@ -85,6 +87,9 @@ export function referencesFor({ asset, rows }) {
     options.push({ label, ref })
   }
   add('项目默认', asset)
+  for (const v of asset.characterVersions || []) {
+    add('角色设定 · ' + new Date(v.date).toLocaleString(), v.data)
+  }
   for (const v of assetVersions(asset)) {
     add(v.name || '历史版本', {
       url: v.url,

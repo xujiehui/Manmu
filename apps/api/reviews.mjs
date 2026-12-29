@@ -118,10 +118,9 @@ export function checkMovie(project, input, live = project) {
   check(episode, 400, '导出所需的剧集不存在，请先保存')
   if (project.teamReview || live.teamReview) {
     const current = live.episodes?.find(ep => ep.id === episode.id)
-    const byId = new Map(current?.shots.map(shot => [shot.id, shot]))
-    check(episode.shots.every(shot => {
-      const now = byId.get(shot.id)
-      return now && isApproved(project, episode, shot) && isApproved(live, current, now) &&
+    check(current && current.shots.length === episode.shots.length && episode.shots.every((shot, i) => {
+      const now = current.shots[i]
+      return now.id === shot.id && isApproved(project, episode, shot) && isApproved(live, current, now) &&
         equal(reviewSnapshot(project, episode, shot), reviewSnapshot(live, current, now))
     }), 422, '团队成片必须全部通过审片，请核对最新镜头后重新导出')
   } else if (input.confirmUnreviewed !== true) {

@@ -58,11 +58,12 @@ export async function readJSON(response, megabytes) {
   }
 }
 
-export function editForm(fields, references) {
+export function editForm(fields, references, mask) {
   const body = new FormData()
   for (const [key, value] of Object.entries(fields)) body.set(key, value)
   for (const [i, png] of references.entries()) {
     body.append('image[]', new Blob([png], { type: 'image/png' }), i ? 'reference-' + (i + 1) + '.png' : 'reference.png')
   }
+  if (mask) body.set('mask', new Blob([mask], { type: 'image/png' }), 'mask.png')
   return body
 }

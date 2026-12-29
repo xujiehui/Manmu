@@ -19,11 +19,13 @@ import {
   Image as Picture,
   AudioLines,
   ClipboardCheck,
+  History,
 } from 'lucide-react'
 import { api, pad, clock, kinds } from './data'
 import { Icon, Select, Thumb } from './common'
 import { episodeSummary, assignments } from './production'
 import './overview.css'
+import ProductionDesk from './ProductionDesk'
 
 function EpisodeRow({ studio: t, row, usage }) {
   const { episode, count, sections, duration } = row
@@ -188,11 +190,15 @@ export default function Overview({ studio: t }) {
       <div className="ov-main">
         <div className="ov-head">
           <h2>制作总览</h2>
+          {!t.readOnly && <button className="btn" onClick={() => open('snapshots')}>
+            <History size={15} />项目快照
+          </button>}
           <button className="btn" onClick={() => open('episodes')}>
             <Film size={15} />
             剧集管理
           </button>
         </div>
+        <ProductionDesk key={t.episode.id} t={t} report={report} />
         <div className="ov-stats">
           {numbers.map(([label, value, Glyph]) => (
             <div key={label}>

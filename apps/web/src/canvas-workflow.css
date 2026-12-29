@@ -1,0 +1,22 @@
+.cn-stage .cw-member .cn-item { box-shadow: 0 0 0 2px var(--workflow-color); }
+.cn-stage .cw-folded .cn-item { box-shadow: 0 0 0 2px var(--workflow-color), 5px 5px var(--raised), 7px 7px var(--workflow-color); }
+.cn-stage .cw-member.selected .cn-item { outline: 2px solid var(--text); outline-offset: 4px; }
+.cw-shell, .cw-editor, .cw-editor label { display: grid; gap: 14px; min-width: 0; }
+.cw-editor label { gap: 6px; }
+.cw-tabs { display: flex; padding: 3px; background: var(--deep); border-radius: 6px; }
+.cw-tabs button { flex: 1; padding: 7px 2px; border-radius: 5px; color: var(--muted); }
+.cw-tabs button[aria-pressed=true] { background: var(--raised); color: var(--mint); }
+.cw-editor .cw-swatch { width: 24px; height: 24px; border-radius: 50%; color: #131516; display: grid; place-items: center; }
+.cw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 6px; border-left: 3px solid var(--line); }
+.cw-row .flex { min-width: 100px; overflow-wrap: anywhere; }
+.cw-row p { color: var(--muted); white-space: pre-wrap; margin: 4px 0 0; font-size: 12px; }
+.cw-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.cw-pair .selector { min-width: 0; }
+.cw-pair img, .cw-pair video, .cw-slider { width: 100%; height: min(50dvh,430px); object-fit: contain; background: var(--deep); }
+.cw-slider { position: relative; }
+.cw-slider img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cw-slider span { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--mint); }
+@media (max-width: 560px) {
+  .cw-pair { grid-template-columns: minmax(0,1fr); }
+  .cw-pair img, .cw-pair video { height: 21dvh; }
+}

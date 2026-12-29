@@ -37,6 +37,37 @@ test('Agent prompt limits history and explicitly selects context rather than sen
   assert.match(agentPrompt({ project, message: '描述画布', nodeIds: ['frame'] }), /"imageIds":\[\]/)
 })
 
+test('Director includes bounded, explicit episode metadata and only approved project memory', () => {
+  const project = fixture()
+  project.directorMemory = '逆光，低饱和 https://private.test sk-private '
+  project.budget = 200
+  project.episodes = [{ id: 'A', script: 'private-story', shots: [] }, {
+    id: 'B', script: '序幕' + '风'.repeat(5000) + 'private-ending',
+    shots: Array.from({ length: 25 }, (_, i) => ({
+      duration: 3, image: '/art/1.jpg', motion: '跟随', framing: '中景', locked: true,
+      description: i < 20 ? '浪花' : 'private-shot', dialogue: '你好',
+      assetIds: ['a', 'removed'], bindings: { a: { name: '旧海岸', url: '/art/2.jpg' } },
+    })),
+  }]
+  const plain = agentPrompt({ project, message: '分析' })
+  assert.match(plain, /逆光，低饱和/)
+  assert.doesNotMatch(plain, /private|序幕|浪花|remainingPoints/)
+  const prompt = agentPrompt({ project, message: '分析', episodeId: 'B',
+    platform: { openai: true, gemini: false, committed: 22, key: 'private-provider' } })
+  assert.doesNotMatch(prompt, /private|\/art\//)
+  const { episode, platform } = JSON.parse(prompt.split('\n上下文：')[1].split('\n本轮用户请求：')[0])
+  assert.equal(episode.script.length, 4000)
+  assert.equal(episode.scriptTruncated, true)
+  assert.equal(episode.shots.length, 20)
+  assert.deepEqual(episode.pacing, {
+    shots: 25, seconds: 75, averageSeconds: 3, missingImage: 0, missingVideo: 25, missingSpeech: 25,
+  })
+  assert.equal(episode.shots[0].assets[0].binding, '已固定不同版本')
+  assert.equal(episode.shots[0].assets[1].missing, true)
+  assert.equal(platform.available.video, false)
+  assert.equal(platform.remainingPoints, 178)
+})
+
 test('Agent aliases resolve server IDs and layout is left-to-right without submitting any generation', () => {
   const project = fixture()
   const original = structuredClone(project)

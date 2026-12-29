@@ -37,3 +37,15 @@ test('旧审片记录不替代版本证据，修改交付内容需复核，管�
     assert.equal(isApproved(project, episode, { ...shot, ...diff }), false)
   assert.equal(isApproved(project, { ...episode, music: 'sound' }, shot), false)
 })
+
+test('旧审片快照兼容默认字幕和混音，实际交付变更触发复核', () => {
+  const shot = { id: 's', dialogue: '对白', audio: 'voice' }
+  const episode = { id: 'e', music: 'track' }
+  const snapshot = reviewSnapshot({}, episode, shot)
+  delete snapshot.captionStyle
+  delete snapshot.musicDuck
+  const project = { reviews: { s: { status: '已通过', approved: { snapshot } } } }
+  assert.equal(isApproved(project, episode, shot), true)
+  assert.equal(isApproved(project, { ...episode, musicDuck: true }, shot), false)
+  assert.equal(isApproved(project, { ...episode, captionStyle: 'boxed' }, shot), false)
+})

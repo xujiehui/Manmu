@@ -20,6 +20,7 @@ try {
   page.setDefaultTimeout(9000)
   const hit = (v) => page.getByText(v, { exact: true }).first().click()
   await page.goto('http://127.0.0.1:' + server.address().port)
+  await page.locator('.rail').getByText('分镜', { exact: true }).click()
   await page.locator('.tile').nth(3).click()
   const saved = page.waitForResponse((res) => res.request().method() === 'PUT' && res.ok())
   await page.locator('.prompt').fill('镜头测试：单镜修改。')

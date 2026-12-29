@@ -1,4 +1,6 @@
 import { isApproved } from '@manmu/core/review'
+import { resolutions, targetRates } from '@manmu/core/post'
+import { copyEpisode } from './scriptSync'
 import { useEffect, useState } from 'react'
 import {
   Plus,
@@ -25,13 +27,17 @@ import {
   Play,
   Save,
 } from 'lucide-react'
-import { api, clock, seconds, blankEpisode, projectData, sample, uid } from './data'
+import { api, clock, seconds, blankEpisode, projectData, sample } from './data'
 import { Icon, Modal, Select, Thumb } from './common'
 import Management from './Management'
 import TaskCenter from './TaskCenter'
 import Timeline from './Timeline'
 import './panelDetails.css'
+import Snapshots from './Snapshots'
+import Rehearsal from './Rehearsal'
 const titles = {
+  snapshots: '项目快照',
+  rehearsal: '整集预演',
   projects: '项目中心',
   new: '新建项目',
   settings: '项目设置',
@@ -275,14 +281,7 @@ function Episodes({ t }) {
   const { project: p, episode, patch, go, readOnly } = t
   const [name, setName] = useState(episode.name)
   const add = (copy) => {
-    const ep = copy
-      ? {
-          ...episode,
-          name: episode.name + ' · 副本',
-          id: uid(),
-          shots: episode.shots.map((s) => ({ ...s, id: uid() })),
-        }
-      : blankEpisode(p.episodes.length + 1)
+    const ep = copy ? copyEpisode(episode) : blankEpisode(p.episodes.length + 1)
     patch({ episodes: [...p.episodes, ep] })
     go(copy ? 'board' : 'script', null, ep.id)
   }
@@ -410,6 +409,8 @@ function PreflightIssues({ issues, go, needsConfirmation }) {
 function Export({ t }) {
   const [format, choose] = useState('mp4'),
     [height, setHeight] = useState('1080'),
+    [bitrate, setBitrate] = useState(''),
+    [coverShotId, setCover] = useState(''),
     [fps, setFps] = useState('24'),
     [subtitles, show] = useState(true),
     [busy, toggle] = useState(false),
@@ -417,6 +418,7 @@ function Export({ t }) {
     [confirmed, confirm] = useState(null),
     [result, setResult] = useState(null)
   const { episode: e, project: p } = t
+  const cover = format === 'mp4' && e.shots.find(s => s.id === coverShotId && (s.video || s.image))
   const path =
     '/projects/' + t.record.id + '/episodes/' + e.id + '/preflight?format=' + format + '&fps=' + fps
   const key = path + ':' + t.record.revision + ':' + attempt
@@ -458,6 +460,8 @@ function Export({ t }) {
           format,
           subtitles,
           height: +height,
+          ...(format === 'mp4' && bitrate ? { bitrate: +bitrate } : {}),
+          ...(cover ? { coverShotId: cover.id } : {}),
           fps: +fps,
           revision: check.revision,
           confirmUnreviewed: !!allowOverride && confirmed === check,
@@ -474,7 +478,7 @@ function Export({ t }) {
   return (
     <div className="stack exportFlow">
       <div className="row exportSubject">
-        <EpisodeCover episode={e} />
+        {cover ? <span className="cover" aria-hidden="true"><Thumb shot={cover} /></span> : <EpisodeCover episode={e} />}
         <div className="flex">
           <strong>{p.name} · {e.name}</strong>
           <small>
@@ -504,10 +508,7 @@ function Export({ t }) {
               分辨率
               <Select
                 value={height}
-                options={[
-                  ['1080', '1080P'],
-                  ['720', '720P'],
-                ]}
+                options={resolutions.map(h => [String(h), h + 'P'])}
                 onChange={setHeight}
                 disabled={busy}
               />
@@ -515,6 +516,20 @@ function Export({ t }) {
             <label className="flex">
               帧率
               <Select options={['24', '25', '30']} value={fps} onChange={setFps} disabled={busy} />
+            </label>
+            <label className="flex">
+              目标码率
+              <Select value={bitrate} disabled={busy} onChange={setBitrate}
+                options={[[ '', '自动' ], ...targetRates.map(rate => [String(rate), rate + ' Mbps'])]} />
+            </label>
+          </div>
+          <div className="row wrap">
+            <label className="flex">
+              封面镜头
+              <Select disabled={busy} value={cover?.id || ''} onChange={setCover}
+                options={[[ '', '不嵌入封面' ], ...e.shots.flatMap((s, i) => s.video || s.image
+                  ? [[s.id, '镜头 ' + (i + 1) + ' · ' + (s.description || s.scene || '未命名').slice(0, 36)]]
+                  : [])]} />
             </label>
             <label className="check">
               <input type="checkbox" checked={subtitles} onChange={() => show(!subtitles)} disabled={busy} />
@@ -582,7 +597,7 @@ export default function Panels({ t }) {
   return (
     <Modal
       key={m}
-      width={{ preview: 1120, projects: 750, jobs: 780, export: 540, models: 550 }[m] || 500}
+      width={{ preview: 1120, rehearsal: 1100, snapshots: 760, projects: 750, jobs: 780, export: 540, models: 550 }[m] || 500}
       kind={m}
       title={
         m === 'preview' && t.episode.shots.some((s) => !isApproved(t.project, t.episode, s))
@@ -591,7 +606,11 @@ export default function Panels({ t }) {
       }
       close={t.conflict ? null : t.close}
     >
-      {m === 'projects' ? (
+      {m === 'snapshots' ? (
+        <Snapshots t={t} />
+      ) : m === 'rehearsal' ? (
+        <Rehearsal t={t} />
+      ) : m === 'projects' ? (
         <Projects t={t} />
       ) : m === 'settings' || m === 'new' ? (
         <Settings t={t} creating={m === 'new'} />

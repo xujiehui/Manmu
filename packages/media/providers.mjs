@@ -1,8 +1,9 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ffmpeg } from './media-process.mjs'
+import { ffmpeg, inspectMedia } from './media-process.mjs'
 
-import { modelOptions as models, cloudVoices as voices, supportsVision } from '@manmu/core'
+import { modelOptions as models, cloudVoices as voices, supportsMask, supportsVision } from '@manmu/core'
+import { supportsLastFrame } from '@manmu/core/canvas'
 import { speakLocally } from './system-speech.mjs'
 import { ModelError, contact, editForm, readJSON } from './provider-http.mjs'
 import { generateProfile } from './profile-providers.mjs'
@@ -80,6 +81,43 @@ async function referenceImage(url, resolveFile, signal) {
   return bytes
 }
 
+async function editMask(payload, resolveFile, signal) {
+  const file = resolveFile(payload.mask)
+  const [mask] = (await inspectMedia(file, signal)).streams
+  const [image] = (await inspectMedia(resolveFile(payload.reference), signal)).streams
+  if (mask?.codec_name !== 'png' || mask.width !== image?.width || mask.height !== image?.height ||
+      mask.width > 8192 || mask.height > 8192 || mask.width * mask.height > 16777216)
+    throw Error('蒙版须为与原图尺寸一致的 PNG')
+  // OpenAI edits transparent pixels. Reject masks that select nothing or the entire image.
+  const alpha = await ffmpeg(['-i', file, '-vf', 'alphaextract', '-frames:v', '1',
+    '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { binary: true, signal })
+  if (!alpha.includes(0) || !alpha.includes(255)) throw Error('蒙版须同时包含透明选区和保留区域')
+  const png = await referenceImage(payload.mask, resolveFile, signal)
+  if (png.length >= 4 * 1024 * 1024) throw Error('蒙版过大，请缩小选区')
+  return png
+}
+
+// A provider may reinterpret the mask or change resolution. Restore protected RGBA pixels
+// from the project original, never from the resized reference sent to the model.
+export async function compositeEdit(generated, { payload, resolveFile, outputDir, signal }) {
+  const original = resolveFile(payload.reference)
+  const mask = resolveFile(payload.mask)
+  const [{ width, height }] = (await inspectMedia(original, signal)).streams
+  const output = join(outputDir, 'composite.png')
+  const filter = [
+    '[0:v]format=gbrap,split[base][original]',
+    '[1:v]scale=' + width + ':' + height + ':flags=lanczos,format=gbrap[generated]',
+    '[2:v]alphaextract,mergeplanes=0x00000000:gbrap,split=3[alpha][keep][copy]',
+    '[generated][base][alpha]maskedmerge[blended]',
+    // Older maskedmerge builds round opaque pixels by one. Copy those channels exactly.
+    '[copy]lutrgb=r=255:g=255:b=255:a=255[opaque]',
+    '[keep][opaque][blended][original]threshold,format=rgba',
+  ].join(';')
+  await ffmpeg(['-i', original, '-i', generated, '-i', mask, '-filter_complex', filter,
+    '-frames:v', '1', '-vcodec', 'png', output], { signal })
+  return output
+}
+
 export async function generate({
   kind,
   payload,
@@ -123,6 +161,10 @@ export async function generate({
   const available = external ? profile.models?.[kind] : models[kind]
   const model = payload.model || available?.[0]
   if (!model || !available?.includes(model)) throw new Error('不支持的模型')
+  if (payload.lastFrame != null && (kind !== 'video' || !payload.reference || !payload.lastFrame ||
+      !supportsLastFrame(profile?.provider, model))) {
+    throw new Error('首尾帧模式需要两张图片和 Seedance 2.0 模型')
+  }
   const timeout = AbortSignal.timeout(600000)
   const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
   const send = (route, body) => request(route, body, apiKey, deadline)
@@ -133,6 +175,12 @@ export async function generate({
     return { path: file }
   }
   const references = []
+  let mask
+  if (payload.mask !== undefined) {
+    if (kind !== 'image' || !supportsMask(external ? profile.id : 'openai', model, profile) ||
+        !payload.mask || !payload.reference || payload.references != null) throw Error('不支持该蒙版重绘请求')
+    mask = await editMask(payload, resolveFile, deadline)
+  }
   if (agentImages.length) {
     if (!supportsVision(external ? profile.id : 'openai', model, profile)) {
       throw new Error('所选模型未开启图片理解')
@@ -152,11 +200,14 @@ export async function generate({
       throw new Error('此模型配置不支持参考图')
     }
     for (const url of urls) references.push(await referenceImage(url, resolveFile, deadline))
+    if (mask && !mask.subarray(16, 24).equals(references[0].subarray(16, 24)))
+      throw Error('蒙版与原图输出尺寸不一致')
+    if (payload.lastFrame) references.push(await referenceImage(payload.lastFrame, resolveFile, deadline))
     onProgress(15)
   }
   if (external) {
     const result = await generateProfile({
-      kind, profile, apiKey, payload, model, prompt, speed, references,
+      kind, profile, apiKey, payload, model, prompt, speed, references, mask,
       signal: deadline, onProgress, upstreamId, onUpstreamId, publicTransport,
     })
     if ((result.content ?? result.text).includes(apiKey)) {
@@ -198,7 +249,7 @@ export async function generate({
     const size = payload.ratio === '16:9' ? '1536x864' : payload.ratio === '1:1' ? '1024x1024' : '864x1536'
     const fields = { model, prompt, size, quality: 'medium', output_format: 'png' }
     const response = reference
-      ? await send('images/edits', editForm(fields, references))
+      ? await send('images/edits', editForm(fields, references, mask))
       : await send('images/generations', fields)
     return save(join(outputDir, 'art.png'), Buffer.from(response.data?.[0]?.b64_json || '', 'base64'))
   }

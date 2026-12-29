@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
+import { statSync } from 'node:fs'
 import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { builtinProvider, cloudVoices, costs as prices, models, modelOptions, voiceKey } from '@manmu/core'
-import { canvasInput, canvasJobTypes } from '@manmu/core/canvas'
+import { builtinProvider, cloudVoices, costs as prices, models, modelOptions, supportsMask, voiceKey } from '@manmu/core'
+import { canvasInput, canvasJobTypes, supportsLastFrame } from '@manmu/core/canvas'
 import { resolveProfile } from './models.mjs'
 import { preflight } from '@manmu/media/preflight'
-import { generate as providerGenerate, ModelError, systemVoices } from '@manmu/media/providers'
+import { compositeEdit, generate as providerGenerate, ModelError, systemVoices } from '@manmu/media/providers'
 import { check, jobMetadata } from './store.mjs'
 import { readProject, assetResolver, editRoles } from './projects.mjs'
 import { production, publicFields, view, validId } from './production.mjs'
@@ -145,8 +146,10 @@ export function jobs(api, store, { art, render, generate }) {
       if (result.path) {
         check(dirname(result.path) === outputDir && /^\.(mp4|mp3|png|srt|zip|wav|jpg)$/.test(extname(result.path)),
           500, '不支持导出该文件')
-        file = randomUUID() + extname(result.path)
-        await rename(result.path, join(store.files, file))
+        const output = job.type === 'image' && payload.mask ? await compositeEdit(result.path, options) : result.path
+        signal.throwIfAborted()
+        file = randomUUID() + extname(output)
+        await rename(output, join(store.files, file))
       } else {
         check(typeof result.text === 'string', 500, '未返回结果')
       }
@@ -276,9 +279,9 @@ export function jobs(api, store, { art, render, generate }) {
     const model = requested ?? (profileId === builtin ? models[type] : null) ?? null
     const job = { id, userId, projectId, source, type, model, profileId, profileVersion,
       cost: source === 'platform' ? prices[type] : 0 }
-    let provider = builtin
+    let provider = builtin, profile
     if (profileId !== builtin) {
-      const { profile } = credentials(store, job)
+      profile = credentials(store, job).profile
       provider = profile.provider
       if (type === 'speech') check(profile.voices.some(id => voiceKey(provider, id) === input.voice),
         400, '所选服务不支持该音色')
@@ -287,6 +290,21 @@ export function jobs(api, store, { art, render, generate }) {
     } else if (source !== 'local' && generate === providerGenerate) {
       check((input.model == null || requested) && modelOptions[type].includes(model), 400, '不支持该模型')
       if (type === 'speech') check(!input.voice || cloudVoices.includes(input.voice), 400, '不支持的配音音色')
+    }
+    if (input.lastFrame != null) check(type === 'video' && input.reference && input.lastFrame &&
+      supportsLastFrame(provider, model), 400, '首尾帧模式需要两张图片和 Seedance 2.0 模型')
+    if (input.mask !== undefined) {
+      check(type === 'image' && supportsMask(profileId, model, profile), 400, '所选模型不支持蒙版重绘')
+      check(typeof input.mask === 'string' && /^\/api\/files\/[a-f\d-]+\.png$/.test(input.mask) &&
+        typeof input.reference === 'string' && /\.(png|jpg|jpeg|webp)$/i.test(input.reference) &&
+        input.mask !== input.reference && input.references == null &&
+        typeof input.prompt === 'string' && input.prompt.trim() && input.prompt.length <= 4000,
+        400, '重绘需要原图、一张 PNG 蒙版和 1 至 4000 字的描述')
+      const target = project.data.episodes.find(ep => ep.id === episodeId)?.shots.find(s => s.id === shotId)
+      check(target && !target.locked && target.image === input.reference, 409, '重绘原图已变化或镜头已锁定')
+      const resolve = assetResolver(store, projectId, art)
+      resolve(input.reference)
+      check(statSync(resolve(input.mask)).size < 4 * 1024 * 1024, 400, 'PNG 蒙版需小于 4 MB')
     }
     atomic(() => {
       run(`INSERT INTO jobs (id,userId,projectId,type,source,input,snapshot,shotId,label,cost,status,createdAt,

@@ -1,0 +1,17 @@
+.sync-summary { justify-content: space-between; flex-wrap: wrap; }
+.sync-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.sync-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sync-content .lib-line { flex-wrap: wrap; font-size: 13px; }
+.sync-content p { margin: 6px 0 0; color: var(--muted); }
+.sync-content p span, .sync-content b:not(.warn) { color: var(--mint); }
+.sync-choice { display: grid; gap: 6px; width: 160px; }
+@media (max-width: 600px) {
+  .sync-item { flex-direction: column; }
+  .sync-choice { width: 100%; }
+}

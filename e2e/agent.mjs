@@ -12,12 +12,21 @@ const app = await createApp({
   env: { MANMU_DATA: dir, OPENAI_API_KEY: 'mock-agent' },
   generate: async ({ kind, outputDir, payload }) => {
     calls.push({ kind, payload })
+    if (kind === 'text' && payload.prompt.includes('两套不同的分镜方案')) {
+      const { shots } = JSON.parse(payload.prompt.split('\n').at(-1))
+      const proposals = ['柔和', '强烈'].map(name => ({
+        name, shots: shots.map(({ number }) => ({
+          number, description: name + '光线', framing: '全景', motion: '推近', duration: 6,
+        })),
+      }))
+      return { text: JSON.stringify({ proposals }) }
+    }
     if (kind === 'image') {
       const path = join(outputDir, 'frame.jpg')
       await copyFile('apps/web/public/art/3.jpg', path)
       return { path }
     }
-    const actions = calls.length === 1 ? [
+    const actions = payload.prompt.includes('本轮只读') ? [] : calls.length === 1 ? [
       { tool: 'create_nodes', nodes: [{ id: 'newImage', kind: 'image', title: '测试结果', prompt: '海边' }] },
       { tool: 'generate_node', nodeId: 'newImage' },
     ] : [{ tool: 'delete_nodes', nodeIds: ['idea'] }]
@@ -103,8 +112,58 @@ try {
   assert.equal(await generate.count(), 0)
   assert.deepEqual(actions, ['confirm', 'cancel', 'confirm'])
   assert.deepEqual(calls.map(c => c.kind), ['text', 'text', 'text', 'image'])
+  await button('AI 导演').click()
+  const director = page.getByRole('dialog', { name: 'AI 导演' })
+  assert.ok(await director.evaluate(node => node.scrollWidth <= node.clientWidth))
+  await director.getByLabel('项目创作记忆').fill('优先暖色柔光')
+  const memory = saved()
+  await button('保存记忆').click()
+  assert.equal((await memory).data.directorMemory, '优先暖色柔光')
+  await button('预算建议').click()
+  await button('移除分集').click()
+  assert.equal(calls.length, 4)
+  await button('AI 导演').click()
+  await button('镜头与运镜').click()
+  await button('发送消息').click()
+  await panel.getByText('已回复', { exact: true }).waitFor()
+  assert.match(calls.at(-1).payload.prompt, /优先暖色柔光/)
+  assert.match(calls.at(-1).payload.prompt, /"episode":/)
+  assert.doesNotMatch(calls[0].payload.prompt, /"episode":/)
+  assert.equal((await project()).data.directorMemory, '优先暖色柔光')
+  const baseline = await project()
+  const count = calls.length
+  await button('AI 导演').click()
+  await button('场景分镜方案').click()
+  const scene = page.getByRole('dialog', { name: '场景分镜方案' })
+  await scene.getByLabel('导演要求').fill('强调光影')
+  assert.equal(calls.length, count)
+  await button('生成两套方案').click()
+  await button('方案 B').click()
+  assert.equal(calls.length, count + 1)
+  assert.match(dialogs.at(-1), /2 点/)
+  assert.match(calls.at(-1).payload.prompt, /强调光影/)
+  assert.match(calls.at(-1).payload.prompt, /优先暖色柔光/)
+  assert.ok(await scene.evaluate(node => node.scrollWidth <= node.clientWidth))
+  assert.equal((await project()).revision, baseline.revision)
+  assert.ok(await button('应用所选 0 镜').isDisabled())
+  assert.equal(await scene.getByLabel('镜头 01画面').inputValue(), '强烈光线')
+  await scene.getByLabel('镜头 01画面').fill('手动修订画面')
+  await scene.getByLabel('应用镜头 01').check()
+  await button('方案 A').click()
+  assert.ok(await button('应用所选 0 镜').isDisabled())
+  await button('方案 B').click()
+  const changed = saved()
+  await button('应用所选 1 镜').click()
+  const result = (await changed).data.episodes[0].shots
+  const original = baseline.data.episodes[0].shots
+  assert.deepEqual(result[0], { ...original[0], description: '手动修订画面', motion: '推近', framing: '全景', duration: 6 })
+  assert.deepEqual(result.slice(1), original.slice(1))
+  const reverted = saved()
+  await button('撤销本次应用').click()
+  assert.deepEqual((await reverted).data.episodes, baseline.data.episodes)
+  assert.equal(calls.length, count + 1)
   assert.deepEqual(errors, [])
-  console.log('Agent: auto-apply once, confirm/cancel, undo, manual generation and mobile history passed')
+  console.log('Agent: auto-apply, confirm/cancel, undo, manual generation, mobile history and director passed')
 } finally {
   await browser?.close()
   await new Promise(resolve => server.close(resolve))

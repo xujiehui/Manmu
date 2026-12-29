@@ -148,6 +148,34 @@ test('Canceling a deletion leaves the project intact and concurrent edits invali
   assert.deepEqual(await owner(path), saved)
 })
 
+test('Director scopes episodes, reserves platform budget and enforces advice-only requests', async t => {
+  const { owner, project, path, request, calls, messages, settled } = await setup(t, [], [], [create])
+  project.data.episodes[0].script = '示例剧本'
+  project.data.directorMemory = '偏爱广角'
+  project.data.budget = 100
+  const saved = await owner(path, project, 200, 'PUT')
+  request.revision = saved.revision
+  await owner(messages, { ...request, episodeId: 'missing' }, 400)
+  await owner(messages, request)
+  assert.equal((await settled()).status, 'applied')
+  assert.doesNotMatch(calls[0].payload.prompt, /示例剧本/)
+  const body = { ...request, id: 'director', episodeId: 'A', adviceOnly: true }
+  await owner(messages, body)
+  const turn = await settled('director')
+  assert.equal(turn.episodeId, 'A')
+  assert.equal(turn.adviceOnly, true)
+  assert.match(calls[1].payload.prompt, /示例剧本/)
+  assert.match(calls[1].payload.prompt, /偏爱广角/)
+  assert.match(calls[1].payload.prompt, /"remainingPoints":96/)
+  assert.doesNotMatch(calls[1].payload.prompt, /mock-platform-key/)
+  await owner(messages, { ...body, adviceOnly: false }, 409)
+  const credits = (await owner('me')).credits
+  await owner(messages, { ...body, id: 'unwanted-write' })
+  assert.equal((await settled('unwanted-write')).status, 'failed')
+  assert.equal((await owner('me')).credits, credits)
+  assert.deepEqual((await owner(path)).data, saved.data)
+})
+
 test('Only explicitly selected images reach the model, and vision must be enabled per text model', async t => {
   const { owner, calls, messages, request, settled } = await setup(t, [], [], [])
   const body = { ...request, nodeIds: ['frame'] }

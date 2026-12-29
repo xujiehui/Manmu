@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Background, ReactFlow, SelectionMode } from '@xyflow/react'
+import { Background, ReactFlow, SelectionMode, MiniMap } from '@xyflow/react'
 import { Boxes, Copy, Hand, Maximize, Minus, MousePointer2, Plus, Redo2, Trash2,
   Undo2, Unplug, Upload, Workflow, Bot } from 'lucide-react'
 import { canvasJobTypes, connectionError, currentResult, emptyCanvas, staleNodes, validateCanvas } from '@manmu/core/canvas'
@@ -9,6 +9,10 @@ import { defaultRoute } from './Routes'
 import { CanvasEmpty, CanvasPicker, nodeTypes, types } from './CanvasItems'
 import CanvasInspector from './CanvasInspector'
 import CanvasAgent from './CanvasAgent'
+import CanvasWorkflow, { workflowView } from './CanvasWorkflow'
+import CanvasRun from './CanvasRun'
+import ShotLinks from './ShotLinks'
+import { Map as MapIcon } from 'lucide-react'
 import { useCanvasJobs, withResult } from './canvasJobs'
 import '@xyflow/react/dist/style.css'
 import './canvas.css'
@@ -31,6 +35,7 @@ export default function Canvas({ t }) {
   const [flow, init] = useState(null)
   const [zoom, setZoom] = useState(initial?.zoom || 1)
   const [pan, setPan] = useState(isMobile)
+  const [minimap, showMap] = useState(false)
   const [selection, select] = useState([])
   const [focus, inspect] = useState(null)
   const [agent, setAgent] = useState(null)
@@ -104,7 +109,7 @@ export default function Canvas({ t }) {
     inspect(id)
     showMenu(null)
   }
-  function add(kind, point, item = {}) {
+  function add(kind, point, item = {}, source) {
     if (!flow || !editable) return
     const current = graphOf(t)
     const pos = point || center()
@@ -121,7 +126,12 @@ export default function Canvas({ t }) {
       while (Object.values(current.nodes).some(n => Math.abs(n.x - next.x) < 260 && Math.abs(n.y - next.y) < 230))
         next.y += 260
     }
-    if (!commit({ ...current, nodes: { ...current.nodes, [id]: next } })) return
+    const graph = { ...current, nodes: { ...current.nodes, [id]: next } }
+    if (source) {
+      const edge = uid()
+      graph.edges = { ...current.edges, [edge]: { id: edge, source, target:id, order: Date.now() } }
+    }
+    if (!commit(graph)) return
     openNode(id)
   }
   function connect({ source, target }) {
@@ -186,7 +196,7 @@ export default function Canvas({ t }) {
     showMenu({
       id, edge, point: flow?.screenToFlowPosition({ x: e.clientX, y: e.clientY }),
       left: Math.max(0, Math.min(rect.width - 174, e.clientX - rect.left)),
-      top: Math.max(0, Math.min(rect.height - (id || edge ? 104 : 190), e.clientY - rect.top)),
+      top: Math.max(0, Math.min(rect.height - (id ? 214 : edge ? 64 : 190), e.clientY - rect.top)),
     })
   }, [flow])
   function onNodesChange(changes) {
@@ -266,19 +276,23 @@ export default function Canvas({ t }) {
   })
 
   const previews = {}
+  const groups = workflowView(t.project.canvasGroups, graph)
   const edges = Object.values(graph.edges).map(e => {
     const source = graph.nodes[e.source]
     if (graph.nodes[e.target].kind === 'video' && source.kind === 'image')
       previews[e.target] = currentResult(source)?.url
-    return { ...e, style: { stroke: types[source.kind].color, strokeWidth: 2 } }
+    return { ...e, hidden: !!(groups.get(e.source)?.hidden || groups.get(e.target)?.hidden),
+      style: { stroke: types[source.kind].color, strokeWidth: 2 } }
   })
   const nodes = Object.values(graph.nodes).map(n => ({
     id: n.id, type: 'creative', position: drag[n.id] || { x: n.x, y: n.y },
     // Keep measured dimensions across controlled updates so React Flow retains its port bounds.
     measured: { width: nodeWidth, height: nodeHeight(n.kind) },
     selected: selection.includes(n.id),
-    className: highlight.includes(n.id) ? 'cn-highlight' : '',
-    data: { node: n, job: jobs[n.id], stale: stale.has(n.id), preview: previews[n.id], menu: context },
+    hidden: !!groups.get(n.id)?.hidden, style: groups.get(n.id)?.style,
+    className: [groups.get(n.id)?.className, highlight.includes(n.id) && 'cn-highlight'].filter(Boolean).join(' '),
+    data: { node: n, job: jobs[n.id], group: groups.get(n.id)?.group,
+      stale: stale.has(n.id), preview: previews[n.id], menu: context },
   }))
   const picked = menu?.id && selection.includes(menu.id) ? selection : [menu?.id]
   return (
@@ -313,9 +327,14 @@ export default function Canvas({ t }) {
           onEdgeClick={(e, edge) => editable && context(e, null, edge.id)}
           onEdgeContextMenu={(e, edge) => editable && context(e, null, edge.id)}>
           <Background color="#43454b" gap={22} size={1.2} />
+          {minimap && <MiniMap position="bottom-left" pannable zoomable nodeColor={n => types[n.data.node.kind].color}
+            style={{height:98,width:145,bottom:70}} />}
         </ReactFlow>
         <div className="cn-caption"><Workflow size={17} />项目画布<small>{nodes.length} 个节点</small></div>
         {editable && <div className="cn-import">
+          <CanvasWorkflow {...{ t, graph, selection, commit, locate }} />
+          <CanvasRun {...{ t, graph, selection, routes, jobs }} />
+          <ShotLinks {...{ t, graph, locate }} />
           <Icon icon={Upload} name="上传图片或视频" onClick={() => fileInput.current.click()} />
           <input hidden type="file" ref={fileInput} accept="image/*,video/*"
             onChange={e => { upload(e.target.files[0]); e.target.value = '' }} />
@@ -337,6 +356,7 @@ export default function Canvas({ t }) {
           </>}
         </div>
         <div className="cn-zoom">
+          <Icon icon={MapIcon} name="小地图" active={minimap} onClick={() => showMap(!minimap)} />
           <Icon icon={Minus} name="缩小" onClick={() => flow.zoomOut()} />
           <button onClick={() => flow.zoomTo(1)} title="实际大小">{Math.round(zoom * 100)}%</button>
           <Icon icon={Plus} name="放大" onClick={() => flow.zoomIn()} />
@@ -345,6 +365,14 @@ export default function Canvas({ t }) {
         </div>
         {menu && <div className="cn-menu" style={{ left: menu.left, top: menu.top }}>
           {menu.id ? <>
+            {editable && graph.nodes[menu.id] && Object.entries(types).map(([kind,{Icon:Glyph,name}]) => {
+              const from = graph.nodes[menu.id]
+              if (kind === 'text' || from.kind === 'video' || (from.kind === 'image' && kind === 'copy')) return null
+              return <button key={kind} onClick={() => add(kind,
+                { x: from.x + 510, y: from.y + (kind === 'copy' ? 85 : 122) }, {}, from.id)}>
+                <Glyph />连接{name}
+              </button>
+            })}
             <button disabled={!editable} onClick={() => duplicate(picked)}><Copy />复制节点</button>
             <button disabled={!editable} className="danger" onClick={() => remove(picked)}><Trash2 />删除节点</button>
           </> : menu.edge ? (

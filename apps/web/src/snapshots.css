@@ -1,0 +1,46 @@
+.snap-panel, .snap-detail, .snap-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 10px;
+}
+.snap-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.snap-line > input { flex: 1; min-width: 0; }
+.snap-line > button { flex: none; }
+.snap-body {
+  display: grid;
+  grid-template-columns: minmax(175px, 35%) minmax(0, 1fr);
+  gap: 14px;
+}
+.snap-list { gap: 4px; max-height: min(450px, 55vh); overflow: auto; }
+.snap-list button {
+  padding: 10px;
+  text-align: left;
+  border-radius: 6px;
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.snap-list button:hover { background: var(--raised); }
+.snap-list button[aria-pressed=true] { background: #253c36; color: var(--mint); }
+.snap-list strong { display: flex; gap: 6px; align-items: center; }
+.snap-list svg { width: 15px; height: 15px; flex: none; }
+.snap-list small { display: block; margin-top: 4px; color: var(--muted); }
+.snap-detail .selector, .snap-detail select { min-width: 0; width: 100%; }
+.snap-changes {
+  font-size: 13px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  max-height: min(250px, 34vh);
+}
+.snap-changes > div { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.snap-changes small { color: var(--muted); margin-right: 8px; }
+.snap-changes small.danger { color: var(--danger); }
+@media (max-width: 620px) {
+  .snap-body { grid-template-columns: minmax(0, 1fr); }
+  .snap-list { max-height: 145px; }
+}

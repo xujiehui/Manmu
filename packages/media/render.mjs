@@ -4,13 +4,13 @@ import { extname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import archiver from 'archiver'
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas'
-import { ffmpeg, speechFilter, volume } from './media-process.mjs'
+import { cameraPath, captionFonts, captionStyle, paintCaption, resolutions, targetRates, videoSize } from '@manmu/core/post'
+import { ffmpeg, musicFilter, speechFilter } from './media-process.mjs'
 import { prepareExport } from './preflight.mjs'
 import { renderStems } from './stems.mjs'
 
 const pad = (n, size = 2) => String(n).padStart(size, '0')
-const font = ['PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'SimHei']
-  .find(name => GlobalFonts.has(name))
+const font = captionFonts.find(name => GlobalFonts.has(name))
 function timecode(ms) {
   return pad(Math.floor(ms / 3600000)) + ':' + pad(Math.floor(ms / 60000) % 60) + ':' +
     pad(Math.floor(ms / 1000) % 60) + ',' + pad(ms % 1000, 3)
@@ -38,6 +38,7 @@ async function bundle({ items, episode, project, path, signal, resolveFile }) {
   const manifest = {
     name: project.name, ratio: project.ratio, attribution: project.attribution,
     episode: episode.name, music: add(episode.music, 'music'), musicVolume: episode.musicVolume,
+    musicDuck: episode.musicDuck === true, captionStyle: captionStyle(episode.captionStyle),
     shots: items.map(({ n, start, end, shot }) => {
       const prefix = 'shots/' + pad(n, 3)
       return {
@@ -58,37 +59,9 @@ async function bundle({ items, episode, project, path, signal, resolveFile }) {
 }
 
 // Pre-render captions into a transparent image rather than interpolating user text into FFmpeg.
-async function caption(text, width, height, path) {
+async function caption(text, width, height, path, style) {
   const canvas = createCanvas(width, height)
-  const ctx = canvas.getContext('2d')
-  let size = Math.round(Math.min(width, height) * 0.052)
-  const lines = []
-  if (text.length > 600) throw new Error('字幕过长，请拆分镜头')
-  for (; size >= Math.min(width, height) * 0.03; size -= 2) {
-    ctx.font = 'bold ' + size + 'px "' + (font || 'sans-serif') + '"'
-    lines.length = 0
-    let line = ''
-    for (const character of text) {
-      if (ctx.measureText(line + character).width > width * 0.85) {
-        lines.push(line)
-        line = ''
-      }
-      line += character
-    }
-    lines.push(line)
-    if (lines.length <= 4) break
-  }
-  if (lines.length > 4) throw new Error('字幕超过画面安全区，请拆分镜头或关闭字幕烧录')
-  ctx.textAlign = 'center'
-  ctx.lineJoin = 'round'
-  ctx.lineWidth = Math.max(3, size * 0.12)
-  ctx.strokeStyle = '#000000e6'
-  ctx.fillStyle = '#fff'
-  lines.forEach((line, index) => {
-    const y = height * 0.87 - (lines.length - index - 1) * size * 1.4
-    ctx.strokeText(line, width / 2, y)
-    ctx.fillText(line, width / 2, y)
-  })
+  paintCaption(canvas.getContext('2d'), text, style, '"' + (font || 'sans-serif') + '"')
   await writeFile(path, await canvas.encode('png'))
 }
 
@@ -97,14 +70,12 @@ function visualFilter(item, { width, height, fps }) {
   const size = width + ':' + height
   const crop = 'scale=' + size + ':force_original_aspect_ratio=increase,crop=' + size + ',setsar=1'
   const repeat = 'tpad=stop_mode=clone:stop_duration=' + Math.ceil(frames / fps + 1)
-  if (shot.video || !['推近', '拉远', '左移', '右移'].includes(shot.motion)) {
-    return crop + ',' + repeat + ',fps=' + fps
-  }
+  const path = cameraPath(shot)
+  if (!path) return crop + ',' + repeat + ',fps=' + fps
   const t = '(on/' + Math.max(1, frames - 1) + ')'
-  const z = shot.motion === '推近' ? '1+0.14*' + t : shot.motion === '拉远' ? '1.14-0.14*' + t : '1.14'
-  const x = shot.motion === '左移' ? '(1-' + t + ')' : shot.motion === '右移' ? t : '0.5'
-  return crop + ',scale=2*iw:2*ih,zoompan=z=' + z + ':x=(iw-iw/zoom)*' + x +
-    ':y=(ih-ih/zoom)/2:d=' + frames + ':s=' + width + 'x' + height + ':fps=' + fps
+  const at = key => '(' + path[0][key] + '*(1-' + t + ')+' + path[1][key] + '*' + t + ')'
+  return crop + ',scale=2*iw:2*ih,zoompan=z=' + at('zoom') + ':x=(iw-iw/zoom)*' + at('x') +
+    ':y=(ih-ih/zoom)*' + at('y') + ':d=' + frames + ':s=' + width + 'x' + height + ':fps=' + fps
 }
 
 async function renderClip(item, options) {
@@ -116,6 +87,13 @@ async function renderClip(item, options) {
   const args = []
   if (shot.video && trim) args.push('-ss', String(trim))
   args.push('-i', source)
+  if (options.cover) {
+    // Extract the trimmed source frame without fades or burned-in dialogue.
+    const size = width + ':' + height
+    await ffmpeg([...args, '-map', '0:v:0', '-frames:v', '1', '-vf',
+      'scale=' + size + ':force_original_aspect_ratio=increase,crop=' + size + ',setsar=1',
+      '-q:v', '2', 'cover.jpg'], { signal, cwd: temp })
+  }
   const filters = [visualFilter(item, options), 'trim=end_frame=' + frames, 'setpts=PTS-STARTPTS']
   if (shot.transition === '淡入淡出') {
     const fade = Math.min(0.3, duration / 3)
@@ -125,7 +103,7 @@ async function renderClip(item, options) {
   let inputs = 1
   if (text && subtitles) {
     const file = join(temp, 'caption.png')
-    await caption(text, width, height, file)
+    await caption(text, width, height, file, options.captionStyle)
     args.push('-i', file)
     video += '[base];[base][1:v:0]overlay=0:0'
     inputs++
@@ -137,21 +115,23 @@ async function renderClip(item, options) {
   }
   const graph = video + ',format=yuv420p[v];' + audio + ',atrim=duration=' + duration + ',asetpts=PTS-STARTPTS[a]'
   await ffmpeg([...args, '-filter_complex', graph, '-map', '[v]', '-map', '[a]',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-bf', '0', '-threads', '3',
+    '-c:v', 'libx264', '-preset', 'veryfast', ...options.rate, '-bf', '0', '-threads', '3',
     '-c:a', 'pcm_s16le', '-ac', '2', '-ar', '48000', item.n + '.mkv'], { signal, cwd: temp })
 }
 
 async function movie({ items, project, episode, path, payload, signal, resolveFile, fps, onProgress, outputDir }) {
-  const height = Number(payload.height) === 720 ? 720 : 1080
-  const width = Math.round(height * 16 / 9)
-  const dimensions = project.ratio === '16:9' ? { width, height }
-    : project.ratio === '1:1' ? { width: height, height } : { width: height, height: width }
+  const height = resolutions.includes(Number(payload.height)) ? Number(payload.height) : 1080
+  const dimensions = videoSize(project.ratio, height)
+  const rate = targetRates.includes(payload.bitrate) ? ['-b:v', payload.bitrate + 'M'] : ['-crf', '19']
+  const cover = payload.coverShotId && items.find(item => item.shot.id === payload.coverShotId)
+  if (payload.coverShotId && !cover) throw new Error('封面镜头不在本集，请重新选择')
   const temp = await mkdtemp(join(outputDir, 'clips-'))
   try {
     for (const item of items) {
       signal?.throwIfAborted()
       try {
-        await renderClip(item, { ...dimensions, fps, temp, signal, resolveFile, subtitles: payload.subtitles !== false })
+        await renderClip(item, { ...dimensions, fps, temp, signal, resolveFile, rate, cover: item === cover,
+          captionStyle: episode.captionStyle, subtitles: payload.subtitles !== false })
       } catch (err) {
         throw new Error('第 ' + item.n + ' 镜：' + err.message, { cause: err })
       }
@@ -159,14 +139,16 @@ async function movie({ items, project, episode, path, payload, signal, resolveFi
     }
     await writeFile(join(temp, 'list.txt'), items.map(item => 'file ' + item.n + '.mkv').join('\n'))
     const args = ['-f', 'concat', '-i', 'list.txt']
+    if (episode.music) args.push('-stream_loop', '-1', '-i', resolveFile(episode.music))
+    if (cover) args.push('-i', 'cover.jpg')
     if (episode.music) {
-      const bg = resolveFile(episode.music)
-      args.push('-stream_loop', '-1', '-i', bg, '-filter_complex',
-        '[1:a:0]volume=' + volume(episode.musicVolume, 0.2) + '[music];[0:a:0][music]amix=inputs=2:duration=first,volume=2[mix]',
+      args.push('-filter_complex',
+        '[1:a:0]' + musicFilter(episode, items, fps) + '[music];[0:a:0][music]amix=inputs=2:duration=first,volume=2[mix]',
         '-map', '0:v:0', '-map', '[mix]')
     } else {
       args.push('-map', '0:v:0', '-map', '0:a:0')
     }
+    if (cover) args.push('-map', episode.music ? '2:v:0' : '1:v:0', '-disposition:v:1', 'attached_pic')
     if (project.attribution) args.push('-metadata', 'comment=' + String(project.attribution).replaceAll('\0', '').slice(0, 8192))
     await ffmpeg([...args, '-map_metadata', '-1', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
       '-movflags', '+faststart', path], { signal, cwd: temp })

@@ -4,7 +4,7 @@ import {
   LoaderCircle, Settings2, Sparkles, Trash2, Unlink, Upload, X,
 } from 'lucide-react'
 import { costs, providerNames } from '@manmu/core'
-import { canvasInput, currentResult } from '@manmu/core/canvas'
+import { canvasInput, currentResult, supportsLastFrame } from '@manmu/core/canvas'
 import { Icon, Modal, Select, Thumb, attach } from './common'
 import { defaultRoute, routeInfo, RouteSelect } from './Routes'
 import { types } from './CanvasItems'
@@ -136,7 +136,10 @@ export default function CanvasInspector({
   const links = Object.values(canvas.edges).filter(edge => edge.target === node.id)
     .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1))
   const { input, error } = generate ? canvasInput(canvas, node.id) : {}
+  const canUseFrames = kind === 'video' && supportsLastFrame(profile?.provider, selected.model)
+  const frameLinks = links.filter(edge => canvas.nodes[edge.source]?.kind === 'image')
   let problem = error
+  if (node.twoFrames && !canUseFrames) problem = '首尾帧模式仅支持 Seedance 2.0'
   if (kind === 'image' && profile?.edits === false && input?.reference) problem = '所选服务不支持参考图'
   if (kind === 'video' && selected.profileId === 'gemini' && node.ratio === '1:1')
     problem = 'Gemini 视频请选择 16:9 或 9:16'
@@ -166,6 +169,7 @@ export default function CanvasInspector({
             const { Icon: SourceIcon, name: sourceName, color: sourceColor } = types[source.kind]
             return <div className="row" key={edge.id}>
               <SourceIcon size={15} color={sourceColor} />
+              {node.twoFrames && source.kind === 'image' && <small>{edge === frameLinks[0] ? '首帧' : '尾帧'}</small>}
               <span className="ci-name flex">{source.title || sourceName}</span>
               {!t.readOnly && <Icon name="断开连接" icon={Unlink} size={15} onClick={() => onDisconnect(edge.id)} />}
             </div>
@@ -189,6 +193,14 @@ export default function CanvasInspector({
                 onChange={v => onChange({ duration: Number(v) })} />
             </label>}
           </div>
+          {(canUseFrames || node.twoFrames) && <label className="row">
+            <input type="checkbox" checked={!!node.twoFrames} disabled={disabled}
+              onChange={e => {
+                if (!e.target.checked && frameLinks.length > 1) return t.notify('请先断开一张图片')
+                onChange({ twoFrames: e.target.checked })
+              }} />
+            首尾帧模式
+          </label>}
           {!t.readOnly && <div className="ci-params">
             <input hidden type="file" ref={file}
               accept={kind === 'video' ? 'video/mp4,video/quicktime,video/webm' : 'image/png,image/jpeg,image/webp,image/gif'}

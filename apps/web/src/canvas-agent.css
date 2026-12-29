@@ -188,6 +188,55 @@
 .ca-list button[aria-current=true] { color: var(--mint) }
 .ca-list button:hover { background: #ffffff0b }
 .ca-history button small { flex: none; margin-left: auto }
+.ca-director .popBody {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 10px;
+}
+.ca-director .selector { max-width: 65% }
+.ca-director select { width: 100%; text-overflow: ellipsis }
+.ca-director textarea {
+  width: 100%;
+  padding: 10px;
+  background: var(--deep);
+  resize: vertical;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  line-height: 1.6;
+}
+.ca-director small { line-height: 1.6 }
+.ca-tasks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+.ca-tasks .btn { padding: 0 4px; justify-content: center }
+.ca-scene-action { grid-column: 1 / -1 }
+.ca-preview .popBody { overflow-wrap: anywhere }
+.ca-preview .ca-tabs { justify-self: start }
+.ca-preview .route-picker select:not(.route-billing) { width: 0 }
+.ca-scene-edits { max-height: 44dvh; overflow-y: auto }
+.ca-scene-edits fieldset {
+  margin: 0;
+  padding: 12px 0;
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.ca-scene-edits input[type=checkbox] { accent-color: var(--mint); width: 16px; height: 16px }
+.ca-scene-params { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px }
+.ca-scene-params .selector { max-width: 100%; min-width: 0 }
+.ca-scene-params input { width: 100%; min-width: 0 }
+@media (max-width: 360px) {
+  .canvas-agent > header { padding-inline: 5px }
+  .canvas-agent > header .ico { width: 28px; flex: none }
+}
 @media (max-width: 800px) {
   .canvas-agent {
     position: absolute;

@@ -110,17 +110,18 @@
 }
 .tl-sub {
   position: absolute;
-  left: 7.5%;
-  width: 85%;
-  bottom: 12%;
-  font-size: 5.2cqmin;
-  font-weight: 700;
-  line-height: 1.3;
-  color: #fff;
-  overflow-wrap: anywhere;
-  text-shadow: 0 1px 3px #000;
-  -webkit-text-stroke: 0.1em #101010;
-  paint-order: stroke fill;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.tl-sub-warning {
+  position: absolute;
+  inset: auto 5% 8%;
+  padding: 5px;
+  background: var(--panel);
+  color: var(--warn);
+  font-size: 12px;
   text-align: center;
 }
 .tl-missing {
@@ -263,6 +264,10 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.tl-editor label.tl-duck {
+  flex-direction: row;
+  align-items: center;
+}
 .tl-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -311,6 +316,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.tl-camera { display: grid; gap: 8px; }
+.tl-camera button {
+  background: var(--deep);
+  border-radius: 4px;
+  height: 28px;
+  color: var(--muted);
+}
+.tl-camera button[aria-pressed=true] { background: #255044; color: var(--mint); }
 .tl-editor .tl-volume {
   flex-direction: row;
   gap: 12px;

@@ -75,6 +75,22 @@ test('stems respect source ranges, exact edit points, speech roles, volumes and 
   }
 })
 
+test('ducks only the selected voice interval, leaving silent gaps and muted lines intact', async t => {
+  const env = await fixture(t)
+  Object.assign(env.episode, { music: 'source.wav', musicVolume: 0.25, musicDuck: true })
+  Object.assign(env.episode.shots[0], { audio: 'source.wav', volume: 0 })
+  Object.assign(env.episode.shots[1], { audio: 'source.wav', audioRange: { url: 'source.wav', in: 0.1, out: 0.2 } })
+  const { pcm, metadata } = await unzipTracks(env)
+  assert.equal(metadata.music.duck, true)
+  const sample = (track, ms) => pcm[track].readInt16LE(ms * 48 * 4)
+  assert.equal(sample('music', 40), 100)
+  assert.equal(sample('music', 320), 200)
+  assert.equal(sample('music', 370), 60)
+  assert.equal(sample('mix', 370), 860)
+  assert.equal(sample('music', 430), 30)
+  assert.equal(sample('music', 460), 100)
+})
+
 test('two splits preserve every sample of a 6s take unless explicitly trimmed to 4s', async t => {
   const env = await fixture(t)
   const samples = Buffer.alloc(6 * 48000 * 4)

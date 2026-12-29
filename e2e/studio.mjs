@@ -88,6 +88,7 @@ try {
   const created = await page.request.post('/api/projects', { data: { data: studioProject() } })
   assert.ok(created.ok())
   await page.goto('/')
+  await page.locator('.rail').getByText('分镜', { exact: true }).click()
 
   for (const [ratio, wide, compact] of [
     ['16:9', 3, 3],

@@ -141,6 +141,40 @@ test('compatible profiles route text, image generation, edits and speech to the 
   assert.equal(JSON.parse(calls[4][1].body).voice, 'reader')
 })
 
+test('Mask edits validate alpha and dimensions, with per-model opt-in for compatible services', async t => {
+  const env = await fixture(t)
+  const official = t.mock.method(globalThis, 'fetch', image)
+  const publicTransport = t.mock.fn(image)
+  const file = join(env.outputDir, 'mask.png')
+  const mask = createCanvas(32, 32)
+  mask.getContext('2d').fillRect(0, 0, 16, 32)
+  const send = profile => generate({ ...env, kind: 'image', profile, publicTransport,
+    payload: { prompt, reference: 'ref', mask: 'selection' },
+    resolveFile: id => id === 'ref' ? env.resolveFile() : file })
+  await assert.rejects(send(ark), /不支持/)
+  await assert.rejects(send({ ...compatible, edits: true }), /不支持/)
+  await writeFile(file, png)
+  await assert.rejects(send(), /保留区域/)
+  await writeFile(file, createCanvas(10, 20).toBuffer('image/png'))
+  await assert.rejects(send(), /尺寸/)
+  assert.equal(official.mock.calls.length + publicTransport.mock.calls.length, 0)
+  await writeFile(file, mask.toBuffer('image/png'))
+  await send()
+  await send({ ...compatible, edits: true, maskModels: ['paint'] })
+  for (const mock of [official, publicTransport]) {
+    assert.equal(mock.mock.calls.length, 1)
+    const [url, { body }] = mock.mock.calls[0].arguments
+    assert.match(url, /images\/edits$/)
+    assert.equal(body.get('prompt'), prompt)
+    assert.equal(body.getAll('image[]').length, 1)
+    assert.equal(body.get('mask').type, 'image/png')
+    const original = Buffer.from(await body.get('image[]').arrayBuffer())
+    const masked = Buffer.from(await body.get('mask').arrayBuffer())
+    assert.deepEqual(masked.subarray(16, 24), original.subarray(16, 24))
+    assert.equal(masked[25], 6)
+  }
+})
+
 test('provider errors never echo the submitted key or accept an incomplete script', async () => {
   const send = publicTransport => generate({ kind: 'text', profile: compatible, apiKey, payload: { prompt }, publicTransport, outputDir: '.' })
   await assert.rejects(send(() => new Response(apiKey, { status: 401 })),
@@ -162,6 +196,23 @@ test('Ark uses chat completions and sends deduplicated Seedream references as da
   assert.equal(body.model, 'ep-image')
   assert.equal(body.image.length, 2)
   assert.ok(body.image.every(ref => ref.startsWith('data:image/png;base64,')))
+})
+
+test('only Seedance 2.0 accepts ordered first and last frames even if both reference the same still', async t => {
+  const env = await fixture(t)
+  const official = t.mock.method(globalThis, 'fetch', () => new Response('busy', { status: 429 }))
+  const send = (model, reference) => generate({
+    ...env, kind: 'video', profile: { provider: 'ark', models: { video: [model] } },
+    payload: { prompt, reference, lastFrame: 'ref' },
+  })
+  const model = 'doubao-seedance-2-0-260128'
+  await assert.rejects(send('ep-video', 'ref'), /首尾帧/)
+  await assert.rejects(send(model), /首尾帧/)
+  assert.equal(official.mock.calls.length, 0)
+  await assert.rejects(send(model, 'ref'), /429/)
+  const { content } = JSON.parse(official.mock.calls[0].arguments[1].body)
+  assert.deepEqual(content.slice(1).map(frame => frame.role), ['first_frame', 'last_frame'])
+  assert.ok(content.slice(1).every(frame => frame.image_url.url.startsWith('data:image/png;base64,')))
 })
 
 test('Seedance records before polling, resumes without another POST and clears only definitive failures', async t => {

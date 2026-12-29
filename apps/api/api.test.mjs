@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { canvasInput } from '@manmu/core/canvas'
+import { pinAsset, referenceChanged, shotReferenceKey } from '@manmu/core/character'
 import { createApp } from './index.mjs'
 import { openStore } from './store.mjs'
 
@@ -41,6 +42,89 @@ async function workspace(t, handlers = {}, prepare) {
 
 const credentials = { username: 'studio', password: 'manmu-password' }
 const data = { episodes: [{ id: 'A', shots: [{ id: 'shot', prompt: '城市' }] }], budget: 10 }
+
+test('Project save validates storyboard and canvas links without blocking undoable removals', async t => {
+  const client = await workspace(t)
+  const owner = client()
+  await owner('/register', credentials)
+  const row = { scene: 'A', description: '城市', dialogue: '', speaker: '', duration: 3, framing: '远景', motion: '固定' }
+  const link = { id: 'source', shotId: 'shot', mode: 'rules', row }
+  const shotLinks = { text: { episodeId: 'A', shotId: 'shot', field: 'description', base: '城市' } }
+  const episodes = [{ ...data.episodes[0], scriptLinks: [link] }]
+  const project = await owner('/projects', { data: { episodes, shotLinks } })
+  const path = '/projects/' + project.id
+  for (const scriptLinks of [{}, [null], [link, link], [{ ...link, row: undefined }], [{ ...link, mode: 'unknown' }]]) {
+    const edited = [{ ...episodes[0], scriptLinks }]
+    await owner(path, { ...project, data: { episodes: edited } }, 400, 'PUT')
+  }
+  for (const invalid of [[], { text: null }, { text: { ...shotLinks.text, field: 'locked' } }]) {
+    await owner(path, { ...project, data: { episodes, shotLinks: invalid } }, 400, 'PUT')
+  }
+  project.data.episodes[0].shots = []
+  await owner(path, project, 200, 'PUT')
+})
+
+test('Snapshots preserve current reviews, permissions and budget; partial and full recovery are reversible', async t => {
+  const client = await workspace(t)
+  const owner = client(), editor = client(), outsider = client()
+  await owner('/register', credentials)
+  const { username } = await editor('/register', { ...credentials, username: 'editor' })
+  const { id } = await owner('/projects', { data: {
+    ...data, episodes: [{ id: 'A', script: '初稿', shots: [{ id: 'shot', description: '城市' }] },
+      { id: 'B', shots: [{ id: 'other' }] }],
+  } })
+  const path = '/projects/' + id
+  const list = path + '/snapshots'
+  await owner(path + '/members', { username, role: 'editor' })
+  const project = await owner(path)
+  const { url } = await owner(path + '/files', Buffer.from('media'))
+  project.data.episodes[0].shots[0].image = url
+  let current = await owner(path, project, 200, 'PUT')
+  current.data.reviews = { shot: { status: '已通过' } }
+  current = await owner(path, current, 200, 'PUT')
+  const named = await editor(list, { name: '初稿', revision: current.revision })
+  const item = list + '/' + named.id
+  const restore = item + '/restore'
+  await outsider('/me')
+  await outsider(item, undefined, 404)
+  await editor(restore, { scope: 'project', revision: current.revision }, 403)
+  await editor(item, undefined, 403, 'DELETE')
+  const next = current.data
+  next.budget = 300
+  next.episodes[1].shots[0].description = '无关镜头'
+  next.episodes[0].script = '终稿'
+  next.episodes[0].shots[0] = { id: 'shot', description: '树林', locked: true }
+  current = await owner(path, current, 200, 'PUT')
+  assert.equal((await owner(list)).filter(s => s.kind === 'auto').length, 1)
+  assert.equal(current.data.reviews.shot.status, '待复核')
+  await owner(restore, { revision: current.revision, scope: 'project' }, 409)
+  current.data.episodes[0].shots[0].locked = false
+  current = await owner(path, current, 200, 'PUT')
+  await owner(restore, { revision: named.revision, scope: 'project' }, 409)
+  await editor(path + '/locks/shot', {}, 200, 'PUT')
+  await owner(restore, { revision: current.revision, scope: 'episode', episodeId: 'A' }, 409)
+  await editor(path + '/locks/shot', undefined, 200, 'DELETE')
+  const restored = await owner(restore, { revision: current.revision, scope: 'shot', episodeId: 'A', shotId: 'shot' })
+  assert.equal(restored.data.episodes[0].shots[0].image, url)
+  assert.equal(await owner(url.slice(4)), 'media')
+  assert.equal(restored.data.episodes[0].script, '终稿')
+  assert.equal(restored.data.episodes[1].shots[0].description, '无关镜头')
+  assert.equal(restored.data.reviews.shot.status, '待复核')
+  const [backup] = await owner(list)
+  assert.equal(backup.kind, 'backup')
+  const episode = await owner(restore, { revision: restored.revision, scope: 'episode', episodeId: 'A' })
+  assert.equal(episode.data.episodes[0].script, '初稿')
+  assert.equal(episode.data.episodes[1].shots[0].description, '无关镜头')
+  const full = await owner(restore, { revision: episode.revision, scope: 'project' })
+  assert.equal(full.data.budget, 300)
+  assert.equal(full.data.teamReview, true)
+  assert.equal(full.data.reviews.shot.status, '待复核')
+  assert.equal(full.data.episodes[1].shots[0].description, undefined)
+  const recovered = await owner(list + '/' + backup.id + '/restore', { revision: full.revision, scope: 'project' })
+  assert.deepEqual(recovered.data, current.data)
+  await owner(item, undefined, 200, 'DELETE')
+  await owner(item, undefined, 404)
+})
 
 test('Upgrading a guest keeps private projects and credits; roles, revision conflicts and locks are enforced', async t => {
   const client = await workspace(t)
@@ -258,6 +342,36 @@ test('Only the reviewed revision can be queued; retries use the immutable snapsh
   assert.doesNotMatch(subtitle, /新稿/)
   assert.deepEqual(await a('/jobs', req), result)
   assert.equal((await a('/jobs')).length, 1)
+})
+
+test('Project copies rebase current and pinned file references without clearing stale warnings', async t => {
+  const client = await workspace(t)
+  const owner = client()
+  await owner('/me')
+  const project = await owner('/projects', { data })
+  const path = '/projects/' + project.id
+  const { url } = await owner(path + '/files', Buffer.from('portrait'))
+  const character = { id: 'lead', name: '主角', type: '角色', character: { front: url } }
+  const source = project.data
+  source.assets = [character]
+  const shots = source.episodes[0].shots = ['synced', 'pinned', 'stale', 'legacy'].map(id => ({
+    id, assetIds: ['lead'], image: url, referenceImage: url,
+  }))
+  shots[1].bindings = { lead: pinAsset(character) }
+  shots[2].imageReferenceKey = shotReferenceKey(source, shots[2])
+  character.description = '新发型'
+  for (const shot of shots.slice(0, 2)) shot.imageReferenceKey = shotReferenceKey(source, shot)
+  const saved = await owner(path, project, 200, 'PUT')
+  const { data: copy } = await owner('/projects', { copyFrom: project.id, data: saved.data })
+  const copied = copy.episodes[0].shots
+  assert.notEqual(copy.assets[0].character.front, url)
+  assert.equal(copied[1].bindings.lead.character.front, copy.assets[0].character.front)
+  assert.deepEqual(copied.map(shot => referenceChanged(copy, shot)), [false, false, true, false])
+  assert.equal(copied[2].imageReferenceKey, shots[2].imageReferenceKey)
+  assert.equal(copied[3].imageReferenceKey, undefined)
+  copy.assets[0].description = '又换了发型'
+  assert.equal(referenceChanged(copy, copied[0]), true)
+  assert.equal(referenceChanged(copy, copied[1]), false)
 })
 
 test('Private files stay within the project, including duplicates and export results', async t => {
@@ -628,6 +742,29 @@ test('MP4 checks explicit personal confirmation and team approval on submission 
   await editor('/jobs', { ...movie, id: 'approved', input: { episodeId: 'A', format: 'mp4' } })
   assert.equal((await finished(editor, 'approved')).status, 'success')
   assert.equal(renders, 3)
+})
+
+test('Team MP4 retries block a reordered or expanded episode even when every original shot stays approved', async t => {
+  let renders = 0
+  const client = await workspace(t, { async render() { renders++; throw Error('模拟失败') } })
+  const owner = client()
+  await owner('/register', credentials)
+  const { id } = await owner('/projects', { data: {
+    teamReview: true, episodes: [{ id: 'A', shots: [{ id: 'one' }, { id: 'two' }] }],
+  } })
+  const path = '/projects/' + id
+  let project = await owner(path)
+  project.data.reviews = { one: { status: '已通过' }, two: { status: '已通过' } }
+  project = await owner(path, project, 200, 'PUT')
+  await owner('/jobs', { id: 'film', type: 'export', projectId: id, source: 'local', input: { episodeId: 'A' } })
+  assert.equal((await finished(owner, 'film')).status, 'failed')
+  project.data.episodes[0].shots.reverse()
+  project = await owner(path, project, 200, 'PUT')
+  await owner('/jobs/film/retry', {}, 422)
+  project.data.episodes[0].shots.reverse().push({ id: 'three' })
+  await owner(path, project, 200, 'PUT')
+  await owner('/jobs/film/retry', {}, 422)
+  assert.equal(renders, 1)
 })
 
 test('Generated audio provenance is available to its creator only', async t => {

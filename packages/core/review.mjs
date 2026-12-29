@@ -1,12 +1,15 @@
+import { cameraPath, captionStyle } from './post.mjs'
+
 export function assignedVoice(project, shot) {
   if (shot.voice) return shot.voice
   const roles = (project.assets || []).filter((a) => a.type === '角色')
-  const linked = roles
-    .filter((a) => shot.assetIds?.includes(a.id))
-    .map((a) => ({ ...a, ...shot.bindings?.[a.id] }))
+  const linked = roles.filter((a) => shot.assetIds?.includes(a.id))
+  const fixed = linked.find(a => shot.bindings?.[a.id] && (shot.bindings[a.id].name ?? a.name) === shot.speaker)
+  if (fixed) return shot.bindings[fixed.id].voice || ''
+  const follows = a => !(shot.assetIds?.includes(a.id) && shot.bindings?.[a.id])
   return (
-    linked.find((a) => a.name === shot.speaker)?.voice ||
-    roles.find((a) => a.name === shot.speaker)?.voice ||
+    linked.find((a) => a.name === shot.speaker && follows(a))?.voice ||
+    roles.find((a) => a.name === shot.speaker && follows(a))?.voice ||
     ''
   )
 }
@@ -36,9 +39,12 @@ export function reviewSnapshot(project, episode, shot) {
     audioIn: Number(range?.in || 0),
     audioOut: range?.out == null ? null : Number(range.out),
     motion: shot.motion || '',
+    ...(!shot.video && shot.motion === '关键帧' && { camera: JSON.stringify(cameraPath(shot)) }),
     transition: shot.transition || '',
     music: episode.music || '',
     musicVolume: Number(episode.musicVolume ?? 0.2),
+    musicDuck: !!(episode.music && episode.musicDuck === true && shot.audio && (shot.volume ?? 1) > 0),
+    captionStyle: captionStyle(shot.dialogue?.trim() ? episode.captionStyle : null),
   }
 }
 
@@ -47,7 +53,8 @@ export function isApproved(project, episode, shot) {
   const saved = review?.approved?.snapshot
   if (review?.status !== '已通过' || !saved) return false
   const current = reviewSnapshot(project, episode, shot)
-  return Object.keys(current).every((key) => current[key] === saved[key])
+  const previous = { musicDuck: false, captionStyle: 'classic', ...saved }
+  return Object.keys(current).every((key) => current[key] === previous[key])
 }
 
 export function reviewStatus(project, episode, shot) {

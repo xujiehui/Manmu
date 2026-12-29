@@ -1,5 +1,7 @@
 import { reviewStatus } from '@manmu/core/review'
-import { isLocalVoice } from '@manmu/core'
+import { shotReferenceKey } from './character.mjs'
+import { request, videoMotions, visualInputChanged } from './shotRequest.js'
+import Retouch from './Retouch'
 import { useRoute, RouteSelect, routeInfo } from './Routes'
 import {
   projectVoice as voiceOf,
@@ -107,50 +109,6 @@ function Strip({ shots, visible, selected, select, preview, cut }) {
   )
 }
 
-function request(p, s, i, type) {
-  const voice = voiceOf(p, s)
-  if (type === 'audio') type = isLocalVoice(voice) ? 'local-speech' : 'speech'
-  const asset = linkedAssets(p, s)
-  const speech = type.endsWith('speech')
-  const description = type === 'video' ? s.action || s.description : s.description
-  const prompt = speech
-    ? s.dialogue
-    : [
-        description,
-        p.style,
-        s.framing,
-        s.motion,
-        ...asset.map((a) => a.name + '：' + a.description),
-        '不加文字、水印与对白框。',
-      ].join('，')
-  const ref = type === 'video' ? s.image : asset.find((a) => a.url)?.url
-  return {
-    type,
-    shotId: s.id,
-    label:
-      '镜头 ' +
-      pad(i + 1) +
-      ' · ' +
-      { image: '画面', video: '视频', speech: '配音', 'local-speech': '本地配音' }[type],
-    input: {
-      voice,
-      speaker: s.speaker || '',
-      speed: s.speed || 1,
-      prompt,
-      ratio: p.ratio,
-      reference: ref,
-      duration: s.duration,
-      references:
-        type === 'image'
-          ? asset
-              .map((a) => a.url)
-              .filter(Boolean)
-              .slice(0, 5)
-          : undefined,
-    },
-  }
-}
-
 function BatchQuote({ t, targets, type, busy, start }) {
   const [balance, read] = useState(null)
   const [problem, setProblem] = useState('')
@@ -250,6 +208,7 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
     other = remoteLock(s.id)
   const disabled = readOnly || s.locked || !!other
   const [optimizing, opt] = useState(false)
+  const [retouch, setRetouch] = useState(false)
   const label = tab === 'image' ? '画面' : tab === 'video' ? '视频' : '配音',
     input = useRef()
   const req = request(p, s, index, tab)
@@ -352,6 +311,9 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
             onChange={(e) => uploadMaterial(t, e, s.id, tab)}
           />
         </div>
+        {tab === 'image' && s.image && <button className="btn retouch" title="画面精修"
+          disabled={disabled} onClick={() => setRetouch(true)}><WandSparkles size={15} />画面精修</button>}
+        {retouch && <Retouch key={s.id} t={t} shot={s} close={() => setRetouch(false)} />}
         {tab !== 'audio' ? (
           <>
             <div className="propIntro">
@@ -400,14 +362,22 @@ function Inspector({ studio: t, tab, choose, setPanel, run, busy, hide }) {
                   options={['远景', '全景', '中景', '近景', '特写']}
                 />
               </label>
-              <label>
+              {tab === 'video' ? <label>
+                视频运镜
+                <Select
+                  aria-label="视频运镜"
+                  value={s.videoMotion || ''}
+                  onChange={(videoMotion) => update({ videoMotion })}
+                  options={[[ '', '沿用 · ' + (s.motion || '默认') ], ...Object.keys(videoMotions)]}
+                />
+              </label> : <label>
                 运镜
                 <Select
                   value={s.motion}
                   onChange={(motion) => update({ motion })}
-                  options={['固定', '推近', '拉远', '左移', '右移']}
+                  options={['固定', '推近', '拉远', '左移', '右移', '关键帧']}
                 />
-              </label>
+              </label>}
             </div>
           </>
         ) : (
@@ -666,7 +636,7 @@ export default function Board({ studio: t }) {
     idx = shots.indexOf(shot),
     audio = page === 'audio',
     review = page === 'review'
-  const [tab, choose] = useState(audio ? 'audio' : 'image'),
+  const [tab, choose] = useState(audio ? 'audio' : t.boardTab || 'image'),
     [panel, setPanel] = useState(''),
     [narrow, show] = useState(null)
   const [view, setView] = useState(review ? 'focus' : audio ? 'rows' : 'grid'),
@@ -791,13 +761,15 @@ export default function Board({ studio: t }) {
             current.locked ||
             current[key] !== list[i][key] ||
             current.dialogue !== list[i].dialogue ||
+            (key !== 'audio' && visualInputChanged(t.currentProject(), current, r)) ||
             (key === 'audio' &&
               (current.speaker !== list[i].speaker ||
                 voiceOf(t.currentProject(), current) !== r.input.voice ||
                 (current.speed || 1) !== r.input.speed)) ||
             current.description !== list[i].description
               ? {}
-              : attach(current, key, url, audioMeta),
+              : { ...attach(current, key, url, audioMeta), ...(key === 'image'
+                ? { imageReferenceKey: shotReferenceKey(p, list[i]), referenceImage: url } : {}) },
           )
         }),
       )

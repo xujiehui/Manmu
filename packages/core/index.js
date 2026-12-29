@@ -22,6 +22,11 @@ export function supportsVision(profileId, model, profile) {
     ['ark', 'compatible'].includes(profile.provider) && Array.isArray(profile.models?.text) &&
     profile.models.text.includes(model) && Array.isArray(profile.visionModels) && profile.visionModels.includes(model)
 }
+export function supportsMask(profileId, model, profile) {
+  if (profileId === 'openai') return modelOptions.image.includes(model)
+  return !!profile && profile.id === profileId && profile.enabled !== false && profile.provider === 'compatible' &&
+    profile.edits === true && profile.models?.image?.includes(model) && !!profile.maskModels?.includes(model)
+}
 export const costs = { text: 2, image: 10, video: 80, speech: 2, 'local-speech': 0, export: 0 }
 export const kinds = {
   text: '剧本',

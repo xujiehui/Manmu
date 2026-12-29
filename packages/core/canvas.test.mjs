@@ -64,6 +64,23 @@ test('Canvas connections reject cycles, duplicates, dangling inputs and excess r
   assert.throws(() => validateCanvas(graph), /循环/)
 })
 
+test('Two-frame video requires both endpoints and assigns them in connection order', () => {
+  const graph = emptyCanvas()
+  const video = add(graph, 'v', 'video', '推近')
+  video.twoFrames = true
+  for (const id of ['a', 'b', 'c']) select(add(graph, id, 'image'), { url: '/art/' + id + '.jpg' })
+  link(graph, 'tail', 'b', 'v', 5)
+  assert.match(canvasInput(graph, 'v').error, /首帧和尾帧/)
+  link(graph, 'start', 'a', 'v', 3)
+  validateCanvas(graph)
+  assert.deepEqual(canvasInput(graph, 'v').input, {
+    prompt: '推近', reference: '/art/a.jpg', lastFrame: '/art/b.jpg',
+  })
+  assert.match(connectionError(graph, 'c', 'v'), /2 张/)
+  video.twoFrames = false
+  assert.throws(() => validateCanvas(graph), /1 张/)
+})
+
 test('Canvas resolves selected outputs in connection order, then local prompt, without running dependencies', () => {
   const graph = emptyCanvas()
   add(graph, 'a', 'text', ' 水彩 ')
