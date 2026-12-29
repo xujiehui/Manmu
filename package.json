@@ -15,7 +15,7 @@
     "build": "npm run build -w @manmu/web",
     "start": "npm start -w @manmu/api",
     "test": "npm test --workspaces --if-present",
-    "test:browser": "npm run build && node e2e/production.mjs && node e2e/series.mjs && node e2e/review.mjs && node e2e/studio.mjs && node e2e/models.mjs",
+    "test:browser": "npm run build && node e2e/production.mjs && node e2e/series.mjs && node e2e/review.mjs && node e2e/studio.mjs && node e2e/models.mjs && node e2e/canvas.mjs",
     "test:desktop": "npm run build && npm run verify -w @manmu/desktop",
     "desktop": "npm start -w @manmu/desktop",
     "package:mac:intel": "npm run build && node apps/desktop/build-intel.mjs",

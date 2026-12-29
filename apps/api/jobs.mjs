@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { builtinProvider, cloudVoices, costs as prices, models, modelOptions, voiceKey } from '@manmu/core'
+import { canvasInput, canvasJobTypes } from '@manmu/core/canvas'
 import { resolveProfile } from './models.mjs'
 import { preflight } from '@manmu/media/preflight'
 import { generate as providerGenerate, ModelError, systemVoices } from '@manmu/media/providers'
@@ -9,6 +11,24 @@ import { check, jobMetadata } from './store.mjs'
 import { readProject, assetResolver, editRoles } from './projects.mjs'
 import { production, publicFields, view, validId } from './production.mjs'
 import { checkMovie } from './reviews.mjs'
+
+function checkCanvasNode(project, { canvasNodeId, type }) {
+  if (!canvasNodeId) return
+  const nodes = project.data.canvas?.nodes
+  check(nodes && Object.hasOwn(nodes, canvasNodeId), 409, '画布节点已删除或未保存')
+  check(canvasJobTypes[nodes[canvasNodeId].kind] === type, 400, '任务类型与画布节点不符')
+}
+
+function canvasSignature(project, request) {
+  if (request.canvasNodeId == null) return null
+  checkCanvasNode(project, request)
+  const { input, signature, error } = canvasInput(project.data.canvas, request.canvasNodeId)
+  check(!error, 400, error)
+  const { episodeId, model, ...submitted } = request.input
+  check((request.canvasSignature == null || request.canvasSignature === signature) &&
+    isDeepStrictEqual(input, submitted), 409, '画布输入已更新，请重新确认后生成')
+  return signature
+}
 
 function credentials(store, job) {
   const column = builtinProvider(job.type)
@@ -59,6 +79,8 @@ export function jobs(api, store, { art, render, generate }) {
   function requeue(rows, project) {
     const now = Date.now()
     for (const job of rows) {
+      // A retry keeps its original input and signature, even after edits to the upstream nodes.
+      checkCanvasNode(project, job)
       if (job.type === 'export') {
         const saved = get('SELECT input,snapshot FROM jobs WHERE id=?', job.id)
         checkMovie(JSON.parse(saved.snapshot), JSON.parse(saved.input), project.data)
@@ -79,7 +101,7 @@ export function jobs(api, store, { art, render, generate }) {
   async function execute(job, signal) {
     let outputDir
     try {
-      readProject(store, job.userId, job.projectId, editRoles)
+      checkCanvasNode(readProject(store, job.userId, job.projectId, editRoles), job)
       const { apiKey, profile } = credentials(store, job)
       const payload = JSON.parse(job.input)
       outputDir = await mkdtemp(join(store.work, 'job-'))
@@ -206,9 +228,11 @@ export function jobs(api, store, { art, render, generate }) {
     res.json(current(job.id))
   })
   api.post('/jobs', async (req, res) => {
-    const { id, projectId, type, source, input, label, shotId, batchId = null } = req.body || {}
+    const { id, projectId, type, source, input, label, shotId, batchId = null, canvasNodeId = null } = req.body || {}
     check(validId(id), 400, '无效任务编号')
     check(batchId === null || validId(batchId), 400, '无效批次编号')
+    check(canvasNodeId === null ? req.body.canvasSignature == null : validId(canvasNodeId) && shotId == null,
+      400, '画布任务需指定有效节点，不能同时指定镜头')
     const userId = req.user.id
     const speech = type === 'local-speech' && generate === providerGenerate ? await systemVoices() : null
     const project = readProject(store, userId, projectId, editRoles)
@@ -224,6 +248,8 @@ export function jobs(api, store, { art, render, generate }) {
     const existing = get('SELECT * FROM jobs WHERE id=?', id)
     if (existing) {
       check(existing.userId === userId && existing.projectId === projectId && existing.source === source &&
+        existing.canvasNodeId === canvasNodeId &&
+        (req.body.canvasSignature == null || existing.canvasSignature === req.body.canvasSignature) &&
         existing.profileId === profileId && existing.profileVersion === profileVersion &&
         existing.type === type && existing.input === payload && existing.batchId === batchId, 409, '任务编号重复')
       return res.json(current(id))
@@ -236,6 +262,7 @@ export function jobs(api, store, { art, render, generate }) {
       check(input.revision === project.revision, 409, '项目已更新，请重新检查后再导出')
     }
     if (type === 'export') checkMovie(project.data, input)
+    const signature = canvasSignature(project, req.body)
     const { episodeId, model: requested } = jobMetadata(input, shotId, project.data)
     const model = requested ?? (profileId === builtin ? models[type] : null) ?? null
     const job = { id, userId, projectId, source, type, model, profileId, profileVersion,
@@ -253,12 +280,13 @@ export function jobs(api, store, { art, render, generate }) {
       if (type === 'speech') check(!input.voice || cloudVoices.includes(input.voice), 400, '不支持的配音音色')
     }
     atomic(() => {
-      run(`INSERT INTO jobs (id,userId,projectId,type,source,input,snapshot,shotId,label,cost,status,createdAt,episodeId,model,batchId,provider,profileId,profileVersion)
-        VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?)`, id, userId, projectId, type, source, payload,
+      run(`INSERT INTO jobs (id,userId,projectId,type,source,input,snapshot,shotId,label,cost,status,createdAt,
+        episodeId,model,batchId,provider,profileId,profileVersion,canvasNodeId,canvasSignature)
+        VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?,?)`, id, userId, projectId, type, source, payload,
         type === 'export' ? JSON.stringify(project.data) : null,
         typeof shotId === 'string' ? shotId.slice(0, 100) : null,
-        typeof label === 'string' ? label.slice(0, 200) : type, job.cost, Date.now(), episodeId, model, batchId,
-        provider, profileId, profileVersion)
+        typeof label === 'string' ? label.slice(0, 200) : type, job.cost, Date.now(), canvasNodeId ? null : episodeId,
+        model, batchId, provider, profileId, profileVersion, canvasNodeId, signature)
       reserve([job], project)
     })
     res.json(current(id))

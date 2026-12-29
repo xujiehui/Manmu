@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useState } from 'react'
 import {
   CloudCheck,
   Monitor,
@@ -23,6 +23,7 @@ import {
   ScanSearch,
   SlidersHorizontal,
   Ellipsis,
+  Workflow,
 } from 'lucide-react'
 import './style.css'
 import './panels.css'
@@ -34,11 +35,13 @@ import Library from './Library'
 import Timeline from './Timeline'
 import Panels from './Panels'
 import { Icon, Modal } from './common'
+const Canvas = lazy(() => import('./Canvas'))
 const pages = [
   ['overview', '总览', ChartNoAxesCombined],
   ['script', '剧本', FileText],
   ['assets', '资产', Boxes],
   ['continuity', '连续性', ScanSearch],
+  ['canvas', '画布', Workflow],
   ['board', '分镜', PanelsTopLeft],
   ['audio', '配音', Mic],
   ['cut', '剪辑', Clapperboard],
@@ -223,8 +226,10 @@ function App() {
       </header>
       <div className="surface">
         <Navigation page={page} go={go} open={open} />
-        <main key={record.id + episode.id + page}>
-          {page === 'overview' ? (
+        <main key={record.id + (page === 'canvas' ? '' : episode.id) + page}>
+          {page === 'canvas' ? (
+            <Suspense fallback={<LoaderCircle className="spin" />}><Canvas t={t} /></Suspense>
+          ) : page === 'overview' ? (
             <Overview studio={t} />
           ) : page === 'continuity' ? (
             <Continuity studio={t} />

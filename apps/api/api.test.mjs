@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { canvasInput } from '@manmu/core/canvas'
 import { createApp } from './index.mjs'
 import { openStore } from './store.mjs'
 
@@ -88,6 +89,110 @@ async function finished(api, id) {
   }
   assert.fail('task did not complete')
 }
+
+const canvasNode = (id, kind, prompt = '') => ({ id, kind, prompt, title: id, x: 0, y: 0, results: [] })
+
+test('Canvas saves enforce membership, graph, all file references, copy remapping and shot locks', async t => {
+  const client = await workspace(t)
+  const owner = client(), member = client()
+  await owner('/register', credentials)
+  const { username } = await member('/register', { ...credentials, username: 'artist' })
+  const project = await owner('/projects', { data })
+  const path = '/projects/' + project.id
+  const art = await owner(path + '/files', Buffer.from('drawing'))
+  const otherProject = await owner('/projects', { data })
+  const foreign = await owner('/projects/' + otherProject.id + '/files', Buffer.from('other'))
+  const node = canvasNode('n', 'image')
+  node.results = [{ id: 'r', at: 1, url: foreign.url }, { id: 's', at: 2, url: '/art/1.jpg' }]
+  node.current = 's'
+  const canvas = { version: 1, nodes: { n: node }, edges: {} }
+  project.data.canvas = canvas
+  await owner(path, project, 404, 'PUT')
+  node.results[0].url = art.url
+  await owner('/projects', { data: project.data }, 404)
+  canvas.edges.bad = { id: 'bad', source: 'absent', target: 'n', order: 1 }
+  await owner(path, project, 400, 'PUT')
+  delete canvas.edges.bad
+  const saved = await owner(path, project, 200, 'PUT')
+  assert.deepEqual(saved.data.canvas, canvas)
+  const copy = await owner('/projects', { data: saved.data, copyFrom: project.id })
+  const copied = copy.data.canvas.nodes.n.results
+  assert.notEqual(copied[0].url, art.url)
+  assert.equal(await owner(copied[0].url.slice(4)), 'drawing')
+  assert.equal(copied[1].url, '/art/1.jpg')
+  await owner(path + '/members', { username, role: 'reviewer' })
+  const edit = await member(path)
+  edit.data.canvas.nodes.n.x = 100
+  await member(path, edit, 403, 'PUT')
+  await owner(path + '/members', { username, role: 'editor' })
+  await owner(path + '/locks/shot', {}, 200, 'PUT')
+  edit.data.episodes[0].shots[0].image = art.url
+  await member(path, edit, 409, 'PUT')
+  delete edit.data.episodes[0].shots[0].image
+  await member(path, edit, 200, 'PUT')
+})
+
+test('Canvas tasks preserve input identity, recover as project history and never run for missing nodes', async t => {
+  const calls = []
+  const client = await workspace(t, {
+    generate: async ({ payload }) => {
+      calls.push(payload.prompt)
+      if (calls.length === 1) throw Error('生成失败')
+      return { text: payload.prompt }
+    },
+  })
+  const owner = client(), member = client()
+  await owner('/register', credentials)
+  const { username } = await member('/register', { ...credentials, username: 'observer' })
+  const canvas = {
+    version: 1,
+    nodes: { a: canvasNode('a', 'text', '场景'), b: canvasNode('b', 'copy', '山谷'), c: canvasNode('c', 'copy') },
+    edges: { e: { id: 'e', source: 'a', target: 'b', order: 1 } },
+  }
+  const { id } = await owner('/projects', { data: { ...data, canvas } })
+  const path = '/projects/' + id
+  const jobs = path + '/canvas-jobs'
+  const { input, signature } = canvasInput(canvas, 'b')
+  const request = { projectId: id, id: 'copyjob', type: 'text', source: 'platform', batchId: 'batch',
+    input: { ...input, episodeId: 'A' }, canvasNodeId: 'b', canvasSignature: signature }
+  await owner('/jobs', { ...request, canvasNodeId: 'missing' }, 409)
+  await owner('/jobs', { ...request, canvasNodeId: 'a' }, 400)
+  await owner('/jobs', { ...request, type: 'image' }, 400)
+  await owner('/jobs', { ...request, shotId: 'shot' }, 400)
+  await owner('/jobs', { ...request, canvasSignature: 'stale' }, 409)
+  await owner('/jobs', { ...request, input: { prompt: 'wrong' } }, 409)
+  assert.equal((await owner('/me')).credits, 300)
+  const job = await owner('/jobs', request)
+  assert.equal(job.canvasNodeId, 'b')
+  assert.equal(job.canvasSignature, signature)
+  assert.equal(job.episodeId, null)
+  assert.equal((await finished(owner, job.id)).status, 'failed')
+  await owner('/jobs', { ...request, canvasNodeId: 'c' }, 409)
+  await member(jobs, undefined, 404)
+  await owner(path + '/members', { username, role: 'viewer' })
+  await member('/jobs', { ...request, id: 'forbidden' }, 403)
+  assert.deepEqual(await member(jobs + '?nodeId=c'), [])
+  assert.equal((await member(jobs))[0].id, job.id)
+  await member(jobs + '?nodeId=invalid!', undefined, 400)
+  const edit = await owner(path)
+  edit.data.canvas = { version: 1, nodes: {}, edges: {} }
+  const cleared = await owner(path, edit, 200, 'PUT')
+  await owner('/jobs/' + job.id + '/retry', {}, 409)
+  await owner(path + '/tasks/retry-failed', { batchId: 'batch', requestId: 'r' }, 409)
+  assert.equal((await owner('/me')).credits, 300)
+  canvas.nodes.a.prompt = '改写'
+  cleared.data.canvas = canvas
+  await owner(path, cleared, 200, 'PUT')
+  const retry = await owner(path + '/tasks/retry-failed', { batchId: 'batch', requestId: 'r' })
+  assert.equal(retry.count, 1)
+  assert.equal((await finished(owner, job.id)).status, 'success')
+  assert.deepEqual(calls, [input.prompt, input.prompt])
+  const [restored] = await member(jobs + '?nodeId=b')
+  assert.equal(restored.canvasSignature, signature)
+  assert.equal(restored.result.text, input.prompt)
+  assert.equal(restored.input, undefined)
+  assert.equal((await owner(path + '/tasks')).items[0].canvasNodeId, 'b')
+})
 
 test('Preflight checks project membership and reports inaccessible and corrupt artwork per shot', async t => {
   const client = await workspace(t)
@@ -377,7 +482,8 @@ test('Legacy jobs backfill once and retain original episode associations after a
   let db = openStore(env)
   db.run('DROP INDEX batchJobs')
   db.run('DROP INDEX episodeJobs')
-  for (const field of ['batchId', 'model', 'episodeId']) db.run('ALTER TABLE jobs DROP COLUMN ' + field)
+  db.run('DROP INDEX canvasJobs')
+  for (const field of ['batchId', 'model', 'episodeId', 'canvasNodeId', 'canvasSignature']) db.run('ALTER TABLE jobs DROP COLUMN ' + field)
   db.run("INSERT INTO users (id,username) VALUES ('u','user')")
   db.run("INSERT INTO projects (id,data,updatedAt) VALUES ('p',?,0)", JSON.stringify(data))
   const insert = "INSERT INTO jobs(id,userId,projectId,shotId,input,status,cost) VALUES (?,'u','p','shot',?,'success',2)"
@@ -389,6 +495,7 @@ test('Legacy jobs backfill once and retain original episode associations after a
   db.close()
   db = openStore(env)
   try {
+    assert.equal(db.get('SELECT count(*) n FROM jobs WHERE canvasNodeId IS NULL AND canvasSignature IS NULL').n, 2)
     assert.deepEqual(db.all('SELECT episodeId,model,batchId,cost FROM jobs ORDER BY rowid').map(row => ({ ...row })), [
       { episodeId: 'A', model: 'story-v1', batchId: null, cost: 2 },
       { episodeId: 'B', model: null, batchId: null, cost: 2 },

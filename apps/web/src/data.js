@@ -1,3 +1,4 @@
+import { emptyCanvas, validateCanvas } from '@manmu/core/canvas'
 export const uid = () => crypto.randomUUID()
 export const pad = (n, d = 2) => String(n).padStart(d, '0')
 export const clock = (t) => pad(Math.floor(t / 60)) + ':' + pad(Math.floor(t % 60))
@@ -93,6 +94,26 @@ export function sample() {
         (s.dialogue ? '\n' + s.speaker + '：' + s.dialogue : ''),
     )
     .join('\n\n')
+  // The starter graph reuses the sample's real project assets, without fabricating generation history.
+  const reference = (url) => ({ results: [{ id: 'original', at: Date.now(), url }], current: 'original' })
+  const shot = e.shots[1]
+  p.canvas = {
+    version: 1,
+    nodes: {
+      idea: { id: 'idea', kind: 'text', x: 0, y: 0, title: '镜头描述', prompt: shot.description, results: [] },
+      character: { id: 'character', kind: 'image', x: 0, y: 222, title: '场景参考 · 港口集市',
+        prompt: p.assets[3].description, ratio: '16:9', ...reference(p.assets[3].url) },
+      frame: { id: 'frame', kind: 'image', x: 380, y: 110, title: '港口集市 · 近景',
+        prompt: p.style, ratio: p.ratio, ...reference(shot.image) },
+      scene: { id: 'scene', kind: 'video', x: 760, y: 110, title: '集市漫游',
+        prompt: '镜头缓慢推近，海风拂过发梢，街道上的人群来来往往。', duration: 4, ratio: p.ratio, results: [] },
+    },
+    edges: {
+      a: { id: 'a', source: 'idea', target: 'frame', order: 1 },
+      b: { id: 'b', source: 'character', target: 'frame', order: 2 },
+      c: { id: 'c', source: 'frame', target: 'scene', order: 3 },
+    },
+  }
   return p
 }
 
@@ -128,7 +149,9 @@ export function reconcile(base, local, remote) {
   if ([base, local, remote].every((v) => v && typeof v === 'object' && !Array.isArray(v))) {
     const out = {}
     for (const key of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)])) {
-      const val = reconcile(base[key], local[key], remote[key])
+      const graph = key === 'canvas' && local.canvas && remote.canvas
+      const val = reconcile(graph ? base.canvas ?? emptyCanvas() : base[key], local[key], remote[key])
+      if (graph) validateCanvas(val)
       if (val !== undefined) out[key] = val
     }
     return out

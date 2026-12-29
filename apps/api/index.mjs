@@ -35,7 +35,7 @@ export async function createApp({
   })
   api.use(express.json({ limit: '8mb' }))
   await accounts(api, store)
-  projects(api, store)
+  projects(api, store, art)
   const stop = jobs(api, store, { art, render, generate })
   api.use((_req, res) => res.status(404).json({ error: '接口不存在' }))
   api.use((error, _req, res, next) => {

@@ -2,7 +2,7 @@ import { costs } from '@manmu/core'
 import { check } from './store.mjs'
 import { readProject, editRoles } from './projects.mjs'
 
-export const publicFields = 'id,userId,projectId,type,source,label,episodeId,shotId,provider,model,profileVersion,batchId,progress,cost,status,error,result,createdAt'
+export const publicFields = 'id,userId,projectId,type,source,label,episodeId,shotId,canvasNodeId,canvasSignature,provider,model,profileVersion,batchId,progress,cost,status,error,result,createdAt'
 export function view(row, userId) {
   const result = row.result ? JSON.parse(row.result) : null
   if (result?.audioMeta && row.userId !== userId) delete result.audioMeta
@@ -71,6 +71,16 @@ export function production(api, store, { requeue, tick }) {
     const { id } = readProject(store, req.user.id, req.params.id)
     res.json(taskPage(store, id, req.user.id, req.query))
   })
+  api.get('/projects/:id/canvas-jobs', (req, res) => {
+    const { id } = readProject(store, req.user.id, req.params.id)
+    const { nodeId } = req.query
+    check(nodeId === undefined || validId(nodeId), 400, '画布节点编号无效')
+    const filter = nodeId ? 'canvasNodeId=?' : 'canvasNodeId IS NOT NULL'
+    const rows = all(`SELECT ${publicFields} FROM jobs WHERE projectId=? AND ${filter}
+      ORDER BY status IN ('running','queued') DESC,createdAt DESC,rowid DESC LIMIT 50`,
+      ...(nodeId ? [id, nodeId] : [id]))
+    res.json(rows.map(row => view(row, req.user.id)))
+  })
   api.post('/projects/:id/tasks/retry-failed', (req, res) => {
     const userId = req.user.id
     const project = readProject(store, userId, req.params.id, editRoles)
@@ -82,7 +92,7 @@ export function production(api, store, { requeue, tick }) {
         check(receipt.projectId === project.id && receipt.batchId === batchId, 409, '请求编号已用于其他批次')
         return JSON.parse(receipt.response)
       }
-      const rows = all(`SELECT id,projectId,userId,type,source,cost,model,provider,profileId,profileVersion FROM jobs
+      const rows = all(`SELECT id,projectId,userId,type,source,cost,model,provider,profileId,profileVersion,canvasNodeId FROM jobs
         WHERE projectId=? AND userId=? AND batchId=? AND status='failed' ORDER BY rowid LIMIT 151`,
         project.id, userId, batchId)
       check(rows.length <= 150, 429, '单次最多重试 150 个任务')

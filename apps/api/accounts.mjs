@@ -146,7 +146,7 @@ export async function accounts(api, store) {
   })
   api.get('/admin', (req, res) => {
     const users = all('SELECT * FROM users WHERE password IS NOT NULL ORDER BY rowid DESC').map(summary)
-    const jobs = all(`SELECT id,userId,projectId,type,source,provider,shotId,episodeId,model,batchId,label,cost,status,progress,error,createdAt
+    const jobs = all(`SELECT id,userId,projectId,type,source,provider,shotId,episodeId,canvasNodeId,model,batchId,label,cost,status,progress,error,createdAt
       FROM jobs ORDER BY createdAt DESC LIMIT 100`)
     res.json({ users, jobs })
   })

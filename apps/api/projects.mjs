@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { raw } from 'express'
+import { validateCanvas } from '@manmu/core/canvas'
 import { check } from './store.mjs'
 import { normalizeLegacy, resetApprovals, saveReviews } from './reviews.mjs'
 
@@ -56,6 +57,24 @@ function validData(data) {
   }
 }
 
+function checkCanvas(store, projectId, art, canvas) {
+  if (canvas === undefined) return
+  try {
+    validateCanvas(canvas)
+  } catch (err) {
+    check(false, 400, err.message)
+  }
+  // Check historical results too, including media that is not currently selected.
+  const resolve = assetResolver(store, projectId, art)
+  const urls = new Set()
+  for (const node of Object.values(canvas.nodes)) {
+    for (const result of node.results) {
+      if (result.url) urls.add(result.url)
+    }
+  }
+  for (const url of urls) resolve(url)
+}
+
 // A duplicated project keeps its own file references even after memberships diverge.
 function duplicate(store, projectId, copyFrom, data) {
   const replacements = new Map()
@@ -74,7 +93,7 @@ function findShots(data) {
   return new Map(data.episodes?.flatMap(ep => ep.shots.map(shot => [shot.id, [ep.id, shot]])))
 }
 
-export function projects(api, store) {
+export function projects(api, store, art) {
   const { get, run, all, atomic } = store
   const read = (req, roles) => readProject(store, req.user.id, req.params.id, roles)
   // Persist inferred team rules before removing or demoting a legacy project's last contributor.
@@ -93,6 +112,7 @@ export function projects(api, store) {
     resetApprovals(data)
     if (copyFrom && readProject(store, req.user.id, copyFrom, editRoles).data.teamReview) data.teamReview = true
     const id = randomUUID()
+    checkCanvas(store, copyFrom || id, art, data.canvas)
     const body = JSON.stringify(data)
     atomic(() => {
       run('INSERT INTO projects(id,data,updatedAt) VALUES(?,?,?)', id, body, Date.now())
@@ -129,6 +149,7 @@ export function projects(api, store) {
         }
       }
     }
+    checkCanvas(store, project.id, art, data.canvas)
     saveReviews(project, data, req.user.username)
     const result = run('UPDATE projects SET data=?, revision=revision+1, updatedAt=? WHERE id=? AND revision=?',
       JSON.stringify(data), Date.now(), project.id, revision)

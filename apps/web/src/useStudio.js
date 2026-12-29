@@ -17,6 +17,7 @@ export function useStudio() {
     [conflict, setConflict] = useState(false)
   const [capabilities, setCapabilities] = useState(null)
   const [taskScope, setTaskScope] = useState({})
+  const [canvasFocus, setCanvasFocus] = useState(null)
   const openTasks = (filters = {}) => {
     setTaskScope(filters)
     open('jobs')
@@ -357,7 +358,7 @@ export function useStudio() {
       throw Error('已取消生成')
     return route
   }
-  async function submit({ type, input, label, shotId, batchId, route }, approved) {
+  async function submit({ type, input, label, shotId, batchId, route, canvasNodeId, canvasSignature }, approved) {
     const { source, model, profileId, profileVersion } = approved || authorize(type, 1, route, [input])
     await flush()
     const job = await api('/jobs', 'POST', {
@@ -367,7 +368,9 @@ export function useStudio() {
       source,
       profileId,
       profileVersion,
-      input: { episodeId: episode.id, ...input, model },
+      canvasNodeId,
+      canvasSignature,
+      input: { episodeId: canvasNodeId ? undefined : episode.id, ...input, model },
       batchId,
       shotId,
       label,
@@ -424,6 +427,11 @@ export function useStudio() {
     readOnly,
     page: pos.page,
     go,
+    canvasFocus,
+    locateNode: id => {
+      setCanvasFocus(id ? { id } : null)
+      if (id) go('canvas')
+    },
     modal,
     open,
     close,
@@ -433,6 +441,12 @@ export function useStudio() {
     status,
     flush,
     patch,
+    editCanvas: (canvas, typing = false) => {
+      if (db.record.id !== record.id || !['owner', 'editor'].includes(db.record.role)) return
+      if (!typing) db.burst = 0
+      apply({ ...db.record.data, canvas })
+      if (!typing) db.burst = 0
+    },
     patchEpisode,
     change,
     hist,

@@ -73,7 +73,8 @@ export function openStore(env) {
       id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id), projectId TEXT REFERENCES projects(id),
       type TEXT, input TEXT, snapshot TEXT, source TEXT, shotId TEXT, label TEXT, cost INTEGER,
       status TEXT, progress INTEGER DEFAULT 0, error TEXT, result TEXT, createdAt INTEGER,
-      episodeId TEXT, model TEXT, batchId TEXT, profileId TEXT, profileVersion INTEGER, provider TEXT, upstreamId TEXT
+      episodeId TEXT, model TEXT, batchId TEXT, profileId TEXT, profileVersion INTEGER, provider TEXT, upstreamId TEXT,
+      canvasNodeId TEXT, canvasSignature TEXT
     );
     CREATE INDEX IF NOT EXISTS projectJobs ON jobs(projectId,createdAt);
     CREATE INDEX IF NOT EXISTS workerQueue ON jobs(status,createdAt);
@@ -122,7 +123,7 @@ export function openStore(env) {
   // Only old databases need backfilling. Unknown episodes remain unassigned on future boots.
   atomic(() => {
     const columns = new Set(all('PRAGMA table_info(jobs)').map(c => c.name))
-    for (const key of ['episodeId', 'model', 'batchId', 'profileId', 'provider', 'upstreamId']) {
+    for (const key of ['episodeId', 'model', 'batchId', 'profileId', 'provider', 'upstreamId', 'canvasNodeId', 'canvasSignature']) {
       if (!columns.has(key)) run('ALTER TABLE jobs ADD COLUMN ' + key + ' TEXT')
     }
     if (!columns.has('profileVersion')) run('ALTER TABLE jobs ADD COLUMN profileVersion INTEGER')
@@ -143,6 +144,7 @@ export function openStore(env) {
     }
     run('CREATE INDEX IF NOT EXISTS batchJobs ON jobs(projectId,userId,status,batchId)')
     run('CREATE INDEX IF NOT EXISTS episodeJobs ON jobs(projectId,episodeId,createdAt)')
+    run('CREATE INDEX IF NOT EXISTS canvasJobs ON jobs(projectId,canvasNodeId,createdAt) WHERE canvasNodeId IS NOT NULL')
   })
 
   // Call inside the same transaction as enqueuing, refunding or granting credits.

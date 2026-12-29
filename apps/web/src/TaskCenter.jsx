@@ -295,6 +295,11 @@ export default function TaskCenter({ t }) {
                 )}
                 {unavailable && <small className="warn">{unavailable}，无法应用结果</small>}
                 <div className="row wrap">
+                  {j.canvasNodeId && t.project.canvas?.nodes[j.canvasNodeId] && (
+                    <button className="btn" onClick={() => t.locateNode(j.canvasNodeId)}>
+                      <ArrowUpRight size={14} />定位画布节点
+                    </button>
+                  )}
                   {shot && (
                     <button
                       className="btn"
