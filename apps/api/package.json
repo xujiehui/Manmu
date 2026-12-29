@@ -1,0 +1,17 @@
+{
+  "name": "@manmu/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "scripts": {
+    "dev": "node --watch index.mjs",
+    "start": "node index.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@manmu/core": "0.1.0",
+    "@manmu/media": "0.1.0",
+    "express": "^5.1.0"
+  }
+}

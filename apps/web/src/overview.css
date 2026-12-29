@@ -1,0 +1,384 @@
+.ov-root {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--deep);
+  font-variant-numeric: tabular-nums;
+}
+.ov-main {
+  padding: 16px 24px;
+  overflow: auto;
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+}
+.ov-side {
+  width: var(--inspector-width);
+  border-left: 1px solid var(--line);
+  padding: 16px 20px;
+  overflow: auto;
+  background: var(--panel);
+}
+.ov-head,
+.ov-stats small,
+.ov-episode,
+.ov-ident,
+.ov-actions,
+.ov-todo,
+.ov-stages span,
+.ov-tabs,
+.ov-detail,
+.ov-detail span,
+.ov-balance,
+.ov-short {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ov-head {
+  justify-content: space-between;
+  min-height: 34px;
+  margin-bottom: 16px;
+}
+.ov-head h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0;
+}
+.ov-controls {
+  margin-bottom: 0;
+}
+.ov-controls strong {
+  margin-right: auto;
+}
+.ov-controls button[aria-pressed='true'] {
+  color: var(--mint);
+  border-color: var(--mint);
+}
+.ov-search {
+  position: relative;
+  min-width: 0;
+}
+.ov-search svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.ov-head input {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  width: 192px;
+  height: 34px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 10px 0 34px;
+}
+.ov-empty {
+  display: flex;
+  padding: 48px 0;
+  justify-content: center;
+  color: var(--muted);
+  gap: 12px;
+}
+.ov-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-block: 1px solid var(--line);
+  padding: 20px 0;
+  margin: 16px 0;
+}
+.ov-stats div {
+  padding-inline: 20px;
+  border-left: 1px solid var(--line);
+}
+.ov-stats div:first-child {
+  border-left: none;
+  padding-left: 0;
+}
+.ov-stats strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 21px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ov-tabs {
+  gap: 24px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.ov-tabs button {
+  color: var(--muted);
+  padding: 9px 0 13px;
+  border-bottom: 2px solid transparent;
+  font-weight: 500;
+}
+.ov-tabs [aria-pressed='true'] {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.ov-episode,
+.ov-todo {
+  gap: 20px;
+  width: 100%;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ov-ident {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  gap: 14px;
+}
+.ov-root[data-ratio='9:16'] .cover {
+  width: 36px;
+  aspect-ratio: 9/16;
+}
+.ov-root[data-ratio='1:1'] .cover {
+  width: 60px;
+  aspect-ratio: 1;
+}
+.ov-ident > div:last-child,
+.ov-ident b,
+.ov-todo small,
+.ov-todo > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-ident b {
+  display: block;
+  font-weight: 600;
+}
+.ov-episode[aria-current='true'] b {
+  color: var(--mint);
+}
+.ov-ident small,
+.ov-todo small {
+  display: block;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.ov-actions button {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ov-root button:enabled:hover {
+  color: var(--mint);
+}
+.ov-stages {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px;
+  flex: 1.65;
+  min-width: 306px;
+}
+.ov-stages button {
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+}
+.ov-stages .ov-complete svg {
+  color: var(--mint);
+}
+.ov-stages small {
+  margin-left: auto;
+}
+.ov-stages button i,
+.ov-budget {
+  display: flex;
+  overflow: hidden;
+  height: 4px;
+  width: 100%;
+  background: var(--line);
+  margin-top: 8px;
+  border-radius: 4px;
+}
+.ov-stages em,
+.ov-budget i {
+  background: var(--mint);
+}
+.ov-stages button:not(.ov-complete) em {
+  background: var(--info);
+}
+.ov-budget em {
+  background: var(--warn);
+}
+.ov-todo {
+  font-size: 13px;
+  text-align: left;
+  gap: 12px;
+}
+.ov-todo > span {
+  flex: 1;
+}
+.ov-balance b {
+  font-size: 22px;
+  font-weight: 600;
+}
+.ov-balance svg {
+  color: var(--warn);
+}
+.ov-detail {
+  width: 100%;
+  height: 38px;
+  font-size: 13px;
+  justify-content: space-between;
+}
+.ov-detail > span:first-child {
+  color: var(--muted);
+}
+.ov-short {
+  width: 100%;
+  height: 43px;
+}
+.ov-short > :last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.ov-budget {
+  margin: 14px 0;
+  height: 6px;
+}
+.ov-side hr {
+  border: none;
+  border-bottom: 1px solid var(--line);
+  margin: 18px 0;
+}
+.ov-report {
+  overflow: auto;
+  font-size: 13px;
+}
+.ov-report table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  white-space: nowrap;
+}
+.ov-report th,
+.ov-report td {
+  padding: 14px 10px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+}
+.ov-report th {
+  color: var(--muted);
+}
+.ov-report :is(td, th):first-child {
+  white-space: normal;
+  min-width: 110px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+@container (width < 740px) {
+  .ov-episode {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .ov-stages {
+    order: 2;
+    min-width: 100%;
+    gap: 18px;
+  }
+  .ov-stages span {
+    gap: 4px;
+  }
+  .ov-stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 15px 0;
+  }
+  .ov-stats div:nth-child(3) {
+    padding-left: 0;
+    border: none;
+  }
+  .ov-stats strong {
+    font-size: 18px;
+  }
+}
+@media (max-width: 940px) {
+  .ov-root {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .ov-side,
+  .ov-main {
+    padding: 18px;
+    overflow: visible;
+    flex: none;
+    width: 100%;
+  }
+  .ov-side {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (max-width: 520px) {
+  .ov-main {
+    padding: 14px;
+  }
+  .ov-tabs {
+    gap: 16px;
+    font-size: 13px;
+  }
+  .ov-controls .btn {
+    padding-inline: 10px;
+  }
+  .ov-controls strong {
+    flex: none;
+  }
+  .ov-controls .btn span {
+    display: none;
+  }
+  .ov-search {
+    flex: 1;
+    max-width: 170px;
+  }
+  .ov-head input,
+  .ov-head button,
+  .ov-tabs button,
+  .ov-actions button,
+  .ov-short,
+  button.ov-detail {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .ov-episode {
+    gap: 10px;
+  }
+  .ov-stages {
+    gap: 12px;
+  }
+  .ov-ident {
+    gap: 10px;
+  }
+  .ov-report th,
+  .ov-report td {
+    padding: 10px 7px;
+  }
+}
+@media (max-width: 485px) {
+  .ov-stages button {
+    max-width: 100%;
+  }
+  .ov-actions {
+    gap: 2px;
+  }
+  .ov-ident {
+    gap: 6px;
+  }
+  .ov-ident small {
+    white-space: normal;
+  }
+  .ov-stages span {
+    flex-wrap: wrap;
+  }
+  .ov-stages small {
+    text-align: right;
+  }
+}

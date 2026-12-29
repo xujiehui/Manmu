@@ -1,0 +1,31 @@
+{
+  "name": "manmu-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w @manmu/api\" \"npm run dev -w @manmu/web\"",
+    "build": "npm run build -w @manmu/web",
+    "start": "npm start -w @manmu/api",
+    "test": "npm test --workspaces --if-present",
+    "test:browser": "npm run build && node e2e/production.mjs && node e2e/series.mjs && node e2e/review.mjs && node e2e/studio.mjs",
+    "test:desktop": "npm run build && npm run verify -w @manmu/desktop",
+    "desktop": "npm start -w @manmu/desktop",
+    "package:mac:intel": "npm run build && node apps/desktop/build-intel.mjs",
+    "package:mac:check": "node apps/desktop/build-mac-check.mjs",
+    "package": "npm run build && npm run package -w @manmu/desktop --"
+  },
+  "devDependencies": {
+    "@manmu/api": "0.1.0",
+    "@manmu/media": "0.1.0",
+    "concurrently": "^9.2.0",
+    "playwright": "^1.57.0"
+  }
+}

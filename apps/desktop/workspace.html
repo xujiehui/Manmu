@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>漫幕工作区</title>
+    <link rel="stylesheet" href="./workspace.css" />
+    <script defer src="./workspace.js"></script>
+  </head>
+  <body>
+    <header>
+      <svg aria-hidden="true" width="30" height="25" viewBox="0 0 36 30">
+        <path fill="#61e7b9" d="M1 26V5Q1 1 5 2L17 11 12 18 7 14V26ZM9 26 26 3Q30 -1 34 4V26H27V13L17 26ZM21 26 25 20V26Z" />
+      </svg>
+      漫幕 <span>Manmu Studio</span>
+    </header>
+    <form id="workspace-form" novalidate>
+      <h1 id="heading">正在读取工作区…</h1>
+      <section id="picker" hidden>
+        <fieldset aria-labelledby="heading">
+          <label class="option">
+            <input type="radio" name="kind" value="local" id="local" />
+            <span>本机工作区<small>项目与素材保存在这台设备上</small></span>
+          </label>
+          <label class="option">
+            <input type="radio" name="kind" value="remote" id="remote" />
+            <span>在线工作区<small>使用所连接服务器上的项目与团队账号</small></span>
+          </label>
+        </fieldset>
+        <label id="server" hidden>
+          服务器地址
+          <input
+            id="address"
+            type="url"
+            placeholder="https://studio.example.com"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="message"
+          />
+        </label>
+        <p id="localNote">本机与在线工作区的项目不会自动同步。</p>
+      </section>
+      <section id="offline" hidden>
+        <strong id="target"></strong>
+        <p id="origin"></p>
+      </section>
+      <p id="message" role="alert"></p>
+      <footer>
+        <button id="cancel" type="button" hidden>取消</button>
+        <button id="choose" type="button" hidden>改选工作区</button>
+        <button id="retry" type="submit" class="primary" hidden>重新连接</button>
+        <button id="connect" type="submit" class="primary" hidden>打开工作区</button>
+      </footer>
+    </form>
+  </body>
+</html>

@@ -1,0 +1,239 @@
+.projectBrowser.stack {
+  gap: 0;
+}
+.projectTools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.projectSearch {
+  position: relative;
+}
+.projectSearch svg {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.projectBrowser .projectSearch input[type='search'] {
+  padding-left: 35px;
+}
+.projectBrowser .projectItem {
+  gap: 5px;
+  padding: 14px 0;
+  border-color: var(--line);
+}
+.projectItem .projectLink {
+  margin-right: 10px;
+}
+.projectLink .cover {
+  width: 124px;
+  background: var(--deep);
+}
+.projectLink[aria-current='true'] .cover {
+  outline: 2px solid var(--mint);
+  outline-offset: -2px;
+}
+.projectLink .cover svg {
+  color: var(--muted);
+  margin: 0;
+}
+.projectLink .projectTitle {
+  display: flex;
+  align-items: center;
+}
+.projectItem .projectResume {
+  margin-right: 10px;
+}
+.projectTitle strong,
+.episodeBrowser .pick span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.projectLink .flex small {
+  font-size: 12px;
+  white-space: normal;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.projectLink .flex .lastEdit {
+  margin-top: 1px;
+}
+.projectBrowser > .row {
+  padding-top: 16px;
+  gap: 6px;
+}
+.projectBrowser .empty {
+  min-height: 155px;
+  gap: 8px;
+}
+.projectBrowser .dangerAction:hover:enabled,
+.mg-container .mg-danger:hover:enabled {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+.projectSettings .ratioOptions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+}
+.ratioOptions legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+.projectSettings .ratioOptions label {
+  align-items: center;
+  gap: 6px;
+  padding: 11px 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--deep);
+  position: relative;
+  cursor: pointer;
+}
+.ratioOptions input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.projectSettings .ratioOptions label:has(:checked) {
+  background: color-mix(in srgb, var(--mint) 8%, transparent);
+  color: var(--mint);
+  border-color: var(--mint);
+}
+.ratioOptions label:has(:focus-visible) {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.projectSettings .ratioOptions:disabled label {
+  cursor: default;
+}
+.episodeBrowser .pick,
+.episodeBrowser input {
+  min-width: 0;
+}
+.episodeBrowser .pick small {
+  flex: none;
+}
+.exportFlow .exportSubject {
+  gap: 12px;
+}
+.exportSubject small {
+  display: block;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.exportFlow .cover {
+  width: 82px;
+  background: var(--deep);
+}
+.exportFlow .exportQuality .row {
+  align-items: flex-end;
+  gap: 12px;
+}
+.exportQuality .flex {
+  min-width: 88px;
+}
+.exportFlow .check {
+  min-height: 36px;
+  color: var(--text);
+}
+.exportFlow .check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.exportFlow .preflight {
+  gap: 9px;
+  border-color: var(--line);
+}
+.exportFlow .checkSummary,
+.exportFlow .exportSubmit .row {
+  justify-content: space-between;
+}
+.exportFlow .checkSummary span {
+  font-weight: 600;
+}
+.exportFlow .preflightIssues {
+  color: var(--text);
+  border-radius: 5px;
+  background: var(--deep);
+  overscroll-behavior: contain;
+}
+.exportFlow .preflightIssues li {
+  min-height: 36px;
+  padding: 0 10px;
+  border-left: 2px solid var(--warn);
+}
+.exportFlow .preflightIssues li.error {
+  border-left-color: var(--danger);
+}
+.exportFlow .preflightIssues li + li {
+  border-top: 1px solid var(--line);
+}
+.exportFlow .preflightIssues li:has(button:hover) {
+  background: var(--raised);
+}
+.exportSubmit {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+.exportSubmit .primary {
+  min-height: 40px;
+}
+.exportSubmit .check {
+  min-height: 24px;
+  cursor: pointer;
+  color: var(--warn);
+}
+@media (max-width: 610px) {
+  .projectTools {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .projectSearch {
+    grid-column: 1 / -1;
+  }
+  .projectLink .cover {
+    width: 88px;
+    aspect-ratio: 4/3;
+  }
+  .projectBrowser .projectItem {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+  .projectItem .projectLink {
+    flex-basis: 100%;
+    gap: 12px;
+    margin: 0;
+  }
+  .projectLink .flex .lastEdit {
+    margin-top: 3px;
+  }
+  .projectItem .projectResume {
+    margin-right: auto;
+    min-height: 34px;
+  }
+}
+@media (max-width: 390px) {
+  .projectSettings .ratioOptions label {
+    font-size: 12px;
+  }
+  .exportFlow .exportQuality .row {
+    gap: 8px;
+  }
+}

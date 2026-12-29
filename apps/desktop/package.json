@@ -1,0 +1,57 @@
+{
+  "name": "@manmu/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Manmu comic production studio",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test runtime.test.mjs",
+    "verify": "node verify.mjs && node workspace-verify.mjs",
+    "package": "electron-builder"
+  },
+  "dependencies": {
+    "@manmu/api": "0.1.0"
+  },
+  "devDependencies": {
+    "electron": "41.10.7",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.57.0"
+  },
+  "build": {
+    "appId": "studio.manmu.desktop",
+    "productName": "Manmu Studio",
+    "toolsets": { "nsis": "1.2.1" },
+    "directories": {
+      "output": "../../work/release"
+    },
+    "asar": false,
+    "npmRebuild": false,
+    "files": [
+      "main.cjs",
+      "runtime.mjs",
+      "workspace-preload.cjs",
+      "studio-preload.cjs",
+      "workspace.html",
+      "workspace.css",
+      "workspace.js",
+      {
+        "from": "../web/dist",
+        "to": "web"
+      }
+    ],
+    "mac": {
+      "target": "dmg",
+      "minimumSystemVersion": "12.0",
+      "category": "public.app-category.video"
+    },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

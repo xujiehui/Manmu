@@ -1,0 +1,164 @@
+.tc {
+  min-height: 225px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.tc .empty {
+  height: 160px;
+}
+.tc-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.tc-filters .selector,
+.tc-filters .selector select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.tc-info,
+.tc-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.tc-nav {
+  justify-content: center;
+}
+.tc-info .textBtn {
+  font-size: 12px;
+}
+.tc-info {
+  border-bottom: 1px solid var(--line);
+}
+.tc .taskLine {
+  padding: 14px 0;
+  border-bottom-color: var(--line);
+}
+.tc .tc-kind {
+  color: var(--muted);
+}
+.tc .expanded .tc-kind,
+.tc .expanded .tc-primary b {
+  color: var(--mint);
+}
+.tc .ico[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.tc .taskLine progress {
+  display: block;
+  height: 6px;
+  accent-color: var(--info);
+}
+.tc-primary {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.tc-primary b,
+.tc-primary .tc-meta > span:first-child {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-primary b {
+  font-size: 14px;
+  font-weight: 500;
+}
+.tc-primary:hover b {
+  color: var(--mint);
+}
+.tc .tc-primary .tc-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.45;
+}
+.tc-meta > span:last-child {
+  border-left: 1px solid var(--line);
+  padding-left: 7px;
+}
+.tc .taskLine .tc-failure {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+.tc-failure svg {
+  margin-top: 2px;
+}
+.tc .taskLine .tc-state {
+  font-size: 12px;
+  white-space: nowrap;
+  margin: 0;
+  padding: 3px 7px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 4px;
+}
+.tc-state.failed {
+  color: var(--danger);
+}
+.tc-state.running,
+.tc-state.generated {
+  color: var(--info);
+}
+.tc-state.queued {
+  color: var(--warn);
+}
+.tc-state.success {
+  color: var(--mint);
+}
+.tc-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 12px 0 0 28px;
+  min-width: 0;
+}
+.tc-result > small {
+  margin: 0;
+}
+.tc-result audio {
+  width: 100%;
+  max-width: 440px;
+}
+.tc-result .full {
+  max-height: 40vh;
+  border-radius: 6px;
+}
+.tc-result p {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  margin: 0;
+}
+@media (max-width: 630px) {
+  .tc-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tc-result {
+    margin-left: 0;
+  }
+  .tc .taskLine > .row {
+    gap: 5px;
+  }
+  .tc .taskLine > .row > svg {
+    display: none;
+  }
+  .tc-info {
+    gap: 4px;
+  }
+  .tc .tc-primary .tc-meta {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .tc-meta > span:last-child {
+    padding: 0;
+    border: 0;
+  }
+}

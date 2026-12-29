@@ -1,0 +1,15 @@
+{
+  "name": "@manmu/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./script": "./libraryLogic.mjs",
+    "./review": "./review.mjs",
+    "./audio": "./audio.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

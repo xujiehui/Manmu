@@ -1,0 +1,25 @@
+{
+  "name": "@manmu/media",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./render": "./render.mjs",
+    "./providers": "./providers.mjs",
+    "./process": "./media-process.mjs",
+    "./preflight": "./preflight.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.1"
+  },
+  "dependencies": {
+    "@manmu/core": "0.1.0",
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@ffprobe-installer/ffprobe": "^2.1.2",
+    "@napi-rs/canvas": "^0.1.80",
+    "archiver": "^7.0.1"
+  }
+}

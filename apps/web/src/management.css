@@ -1,0 +1,191 @@
+.mg-container {
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.mg-stack,
+.mg-container label {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mg-container label {
+  gap: 6px;
+}
+.mg-container .mg-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.mg-container .mg-fill {
+  flex: 1;
+  min-width: 0;
+}
+.mg-container :is(input, select, button) {
+  color: inherit;
+  min-width: 0;
+  line-height: 1.4;
+  font: inherit;
+  background: var(--deep);
+  border-radius: 6px;
+  padding: 7px 10px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+}
+.mg-container input:focus,
+.mg-container select:focus {
+  outline: none;
+  border-color: var(--mint);
+}
+.mg-container :is(input, select) {
+  width: auto;
+}
+.mg-container input[type='number'] {
+  width: 94px;
+}
+.mg-container button {
+  background: var(--raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mg-container button[title] {
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  background: none;
+  border: 0;
+}
+.mg-container button:enabled:hover {
+  background: color-mix(in srgb, var(--text) 14%, var(--panel));
+}
+.mg-container button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.mg-container button.mg-action {
+  background: var(--mint);
+  color: #0a241b;
+  font-weight: 600;
+  border-color: transparent;
+}
+.mg-container button.mg-action:enabled:hover {
+  background: color-mix(in srgb, var(--mint) 78%, white);
+}
+.mg-container svg {
+  height: 16px;
+  width: 16px;
+}
+.mg-container hr {
+  margin: 1px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.mg-container small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  font-weight: 400;
+}
+.mg-container .mg-warn {
+  color: var(--warn);
+}
+.mg-container .mg-positive {
+  color: var(--mint);
+}
+.mg-container .mg-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+.mg-note svg {
+  margin-top: 1px;
+}
+.mg-note.mg-warn {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  padding: 10px;
+}
+.mg-container .mg-links button {
+  flex: 1;
+}
+.mg-container .mg-source {
+  align-items: flex-start;
+  gap: 10px;
+}
+.mg-source svg {
+  color: var(--mint);
+  margin-top: 2px;
+}
+.mg-source small {
+  margin-top: 3px;
+}
+.mg-container .mg-model {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+}
+.mg-container .mg-list {
+  max-height: 40dvh;
+  overflow: auto;
+}
+.mg-container .mg-list > .mg-line {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.mg-container .mg-switch {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--deep);
+}
+.mg-container .mg-switch button {
+  flex: 1;
+  min-height: 32px;
+  background: none;
+  color: var(--muted);
+  border: 0;
+}
+.mg-container .mg-switch button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 600;
+}
+@media (max-width: 460px) {
+  .mg-container .mg-line {
+    gap: 6px;
+  }
+  .mg-container :is(input, button, select) {
+    padding: 6px;
+  }
+  .mg-container .mg-invite {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .mg-invite input {
+    grid-column: 1 / -1;
+  }
+  .mg-container .mg-model {
+    grid-template-columns: 1fr auto;
+  }
+  .mg-model .mg-fill {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+.mg-container .mg-connection {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}

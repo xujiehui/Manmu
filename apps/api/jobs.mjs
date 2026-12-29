@@ -1,0 +1,257 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rename, rm } from 'node:fs/promises'
+import { dirname, extname, join } from 'node:path'
+import { costs as prices } from '@manmu/core'
+import { preflight } from '@manmu/media/preflight'
+import { generate as providerGenerate, ModelError, systemVoices } from '@manmu/media/providers'
+import { check, jobMetadata } from './store.mjs'
+import { readProject, assetResolver, editRoles } from './projects.mjs'
+import { production, publicFields, view, validId } from './production.mjs'
+import { checkMovie } from './reviews.mjs'
+
+function apiKey(store, job) {
+  if (job.source === 'local') return
+  const google = job.type === 'video'
+  const column = google ? 'gemini' : 'openai'
+  const name = google ? 'Gemini' : 'OpenAI'
+  if (job.source === 'platform') {
+    const value = google ? store.env.GEMINI_API_KEY : store.env.OPENAI_API_KEY
+    check(value, 400, '平台尚未配置 ' + name + ' 服务')
+    return value
+  }
+  const value = store.get('SELECT openai,gemini FROM users WHERE id=?', job.userId)?.[column]
+  check(value, 400, '请先配置 ' + name + ' 密钥')
+  return store.decrypt(value, job.userId + column)
+}
+
+export function jobs(api, store, { art, render, generate }) {
+  const { get, all, run, post, atomic } = store
+  const active = new Map()
+  const waiting = new Set()
+  let stopped = false
+  const current = id => {
+    const row = get('SELECT ' + publicFields + ' FROM jobs WHERE id=?', id)
+    return view(row, row.userId)
+  }
+  const ownJob = req => {
+    const job = get('SELECT * FROM jobs WHERE id=? AND userId=?', req.params.id, req.user.id)
+    check(job, 404, '未找到任务')
+    return job
+  }
+
+  // Reservations count toward both the member balance and the project-wide cap.
+  function reserve(rows, project) {
+    const n = get("SELECT count(*) n FROM jobs WHERE userId=? AND status='queued'", rows[0].userId).n
+    check(n <= 150, 429, '排队任务过多，请稍后重试')
+    if (project.data.budget && rows.some(job => job.cost)) {
+      const { total } = get(`SELECT sum(cost) total FROM jobs WHERE projectId=?
+        AND status IN ('queued','running','success')`, project.id)
+      check(total <= project.data.budget, 402, '本次任务将超出项目预算，请调整预算')
+    }
+    for (const job of rows) {
+      apiKey(store, job)
+      post(job.userId, -job.cost, '提交任务', job)
+    }
+  }
+
+  function requeue(rows, project) {
+    const now = Date.now()
+    for (const job of rows) {
+      if (job.type === 'export') {
+        const saved = get('SELECT input,snapshot FROM jobs WHERE id=?', job.id)
+        checkMovie(JSON.parse(saved.snapshot), JSON.parse(saved.input), project.data)
+      }
+      run("UPDATE jobs SET status='queued', error=NULL,createdAt=? WHERE id=?", now, job.id)
+    }
+    reserve(rows, project)
+  }
+
+  function fail(job, message, canceled = false) {
+    atomic(() => {
+      const updated = run(`UPDATE jobs SET status=?, error=?, progress=0
+        WHERE id=? AND status IN ('queued','running')`, canceled ? 'canceled' : 'failed', message, job.id)
+      if (updated.changes && job.cost) post(job.userId, job.cost, '任务退回', job)
+    })
+  }
+
+  async function execute(job, signal) {
+    let outputDir
+    try {
+      readProject(store, job.userId, job.projectId, editRoles)
+      const key = apiKey(store, job)
+      const payload = JSON.parse(job.input)
+      outputDir = await mkdtemp(join(store.work, 'job-'))
+      const options = {
+        payload, signal, outputDir, resolveFile: assetResolver(store, job.projectId, art),
+        onProgress: value => {
+          if (!Number.isFinite(value) || signal.aborted) return
+          run("UPDATE jobs SET progress=? WHERE id=? AND status='running'",
+            Math.max(0, Math.min(99, Math.round(value))), job.id)
+        },
+      }
+      let result
+      if (job.type === 'export') {
+        const project = JSON.parse(job.snapshot)
+        const episode = project.episodes.find(ep => ep.id === payload.episodeId)
+        check(episode, 400, '导出所需的剧集不存在，请先保存')
+        const validate = () => checkMovie(project, payload,
+          readProject(store, job.userId, job.projectId, editRoles).data)
+        validate()
+        result = await render({ ...options, project, episode })
+        validate()
+      } else {
+        result = await generate({ ...options, apiKey: key, kind: job.type })
+      }
+      signal.throwIfAborted()
+      let file
+      if (result.path) {
+        check(dirname(result.path) === outputDir && /^\.(mp4|mp3|png|srt|zip|wav|jpg)$/.test(extname(result.path)),
+          500, '不支持导出该文件')
+        file = randomUUID() + extname(result.path)
+        await rename(result.path, join(store.files, file))
+      } else {
+        check(typeof result.text === 'string', 500, '未返回结果')
+      }
+      atomic(() => {
+        if (file) run('INSERT INTO files VALUES(?,?)', file, job.projectId)
+        const data = file ? { url: '/api/files/' + file } : { text: result.text }
+        if (file && ['speech', 'local-speech'].includes(job.type)) {
+          const prompt = typeof payload.prompt === 'string' ? payload.prompt : ''
+          data.audioMeta = {
+            source: 'generated', dialogue: prompt, prompt,
+            speaker: typeof payload.speaker === 'string' ? payload.speaker : '',
+            voice: typeof payload.voice === 'string' ? payload.voice : '',
+            speed: Number(payload.speed) || 1, model: job.model, at: Date.now(),
+          }
+        }
+        run("UPDATE jobs SET status='success',progress=100,result=? WHERE id=?", JSON.stringify(data), job.id)
+      })
+    } catch (error) {
+      const message = error instanceof ModelError || (/[\u4e00-\u9fff]/.test(error.message) && !error.code)
+        ? error.message.slice(0, 300) : '处理失败，请检查网络、素材及模型设置'
+      fail(job, signal.aborted ? '任务被中断' : message)
+    } finally {
+      if (outputDir) await rm(outputDir, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+
+  function tick() {
+    while (!stopped && active.size < 2) {
+      const job = get("SELECT * FROM jobs WHERE status='queued' ORDER BY createdAt,rowid LIMIT 1")
+      if (!job) return
+      run("UPDATE jobs SET status='running' WHERE id=?", job.id)
+      const controller = new AbortController()
+      active.set(job.id, controller)
+      const task = execute(job, controller.signal).finally(() => {
+        active.delete(job.id)
+        waiting.delete(task)
+        tick()
+      })
+      waiting.add(task)
+    }
+  }
+
+  // Never resubmit an external call after a crash: its upstream charge is unknown.
+  for (const job of all("SELECT * FROM jobs WHERE status='running'")) fail(job, '服务中断，请检查结果后手动重试')
+  tick()
+  production(api, store, { requeue, tick })
+
+  api.get('/projects/:id/episodes/:episodeId/preflight', async (req, res) => {
+    const project = readProject(store, req.user.id, req.params.id)
+    const episode = project.data.episodes?.find(ep => ep.id === req.params.episodeId)
+    check(episode, 404, '剧集不存在')
+    const format = req.query.format ?? 'mp4'
+    check(['mp4', 'srt', 'zip', 'stems'].includes(format), 400, '不支持的导出格式')
+    const fps = Number(req.query.fps ?? 25)
+    check([24, 25, 30].includes(fps), 400, '不支持的导出帧率')
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    res.once('close', abort)
+    try {
+      const issues = await preflight({
+        project: project.data, episode, format, fps,
+        resolveFile: assetResolver(store, project.id, art), signal: controller.signal,
+      })
+      res.json({ revision: project.revision, issues })
+    } catch (error) {
+      if (!controller.signal.aborted) throw error
+    } finally {
+      res.off('close', abort)
+    }
+  })
+
+  api.get('/jobs', (req, res) => {
+    let rows
+    if (req.query.projectId) {
+      const project = readProject(store, req.user.id, req.query.projectId)
+      rows = all('SELECT ' + publicFields + ' FROM jobs WHERE projectId=? ORDER BY createdAt DESC LIMIT 250', project.id)
+    } else {
+      rows = all('SELECT ' + publicFields + ` FROM jobs WHERE userId=? AND projectId IN
+        (SELECT projectId FROM members WHERE userId=?) ORDER BY createdAt DESC LIMIT 250`, req.user.id, req.user.id)
+    }
+    res.json(rows.map(row => view(row, req.user.id)))
+  })
+  api.get('/jobs/:id', (req, res) => {
+    const job = ownJob(req)
+    readProject(store, req.user.id, job.projectId)
+    res.json(current(job.id))
+  })
+  api.post('/jobs', async (req, res) => {
+    const { id, projectId, type, source, input, label, shotId, batchId = null } = req.body || {}
+    check(validId(id), 400, '无效任务编号')
+    check(batchId === null || validId(batchId), 400, '无效批次编号')
+    const userId = req.user.id
+    const speech = type === 'local-speech' && generate === providerGenerate ? await systemVoices() : null
+    const project = readProject(store, userId, projectId, editRoles)
+    check(typeof type === 'string' && Object.hasOwn(prices, type), 400, '无效任务类型')
+    check(prices[type] ? ['personal', 'platform'].includes(source) : source === 'local', 400, '请选择有效的计费方式')
+    check(input && typeof input === 'object' && !Array.isArray(input), 400, '缺少任务内容')
+    const payload = JSON.stringify(input)
+    check(Buffer.byteLength(payload) <= 262144, 413, '任务内容过长，请分段提交')
+    const existing = get('SELECT * FROM jobs WHERE id=?', id)
+    if (existing) {
+      check(existing.userId === userId && existing.projectId === projectId && existing.source === source &&
+        existing.type === type && existing.input === payload && existing.batchId === batchId, 409, '任务编号重复')
+      return res.json(current(id))
+    }
+    if (speech) {
+      check(speech.available, 400, speech.reason)
+      check(!input.voice || speech.voices.some(v => v.id === input.voice), 400, '服务端没有所选系统音色')
+    }
+    if (type === 'export' && input.revision !== undefined) {
+      check(input.revision === project.revision, 409, '项目已更新，请重新检查后再导出')
+    }
+    if (type === 'export') checkMovie(project.data, input)
+    const job = { id, userId, projectId, source, type, cost: source === 'platform' ? prices[type] : 0 }
+    const { episodeId, model } = jobMetadata(input, shotId, project.data)
+    atomic(() => {
+      run(`INSERT INTO jobs (id,userId,projectId,type,source,input,snapshot,shotId,label,cost,status,createdAt,episodeId,model,batchId)
+        VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?)`, id, userId, projectId, type, source, payload,
+        type === 'export' ? JSON.stringify(project.data) : null,
+        typeof shotId === 'string' ? shotId.slice(0, 100) : null,
+        typeof label === 'string' ? label.slice(0, 200) : type, job.cost, Date.now(), episodeId, model, batchId)
+      reserve([job], project)
+    })
+    res.json(current(id))
+    tick()
+  })
+  api.post('/jobs/:id/cancel', (req, res) => {
+    const job = ownJob(req)
+    check(job.status === 'queued', 409, '只能取消尚未执行的任务')
+    fail(job, null, true)
+    res.json(current(job.id))
+  })
+  api.post('/jobs/:id/retry', (req, res) => {
+    const job = ownJob(req)
+    const project = readProject(store, req.user.id, job.projectId, editRoles)
+    check(['failed','canceled'].includes(job.status), 409, '仅可重试已失败或取消的任务')
+    atomic(() => requeue([job], project))
+    res.json(current(job.id))
+    tick()
+  })
+  return async () => {
+    stopped = true
+    for (const controller of active.values()) controller.abort()
+    await Promise.allSettled(waiting)
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+.manmu/
+.env*
+.DS_Store
+work/
